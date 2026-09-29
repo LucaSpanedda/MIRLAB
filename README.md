@@ -47,15 +47,21 @@ MIRLAB-main/
 ├── requirements.txt
 │
 └── mirlab/
-    └── analysis/           # Drop your custom analysis scripts here
-        ├── fft.py
-        ├── rms.py
-        ├── spectral_centroid.py
-        ├── spectral_centroid_recurrence_plot.py
-        ├── spectral_evolution_phase_space.py
-        ├── spectrogram.py
-        ├── waveform.py
-        └── zcr.py
+    └── analysis/                       # Drop your custom analysis scripts here
+        ├── audio_info.py               # File/stream stats: format, bit depth, levels, DC offset, clipping
+        ├── fft_linear.py               # Windowed FFT, linear magnitude, no LPC
+        ├── fft_db.py                   # Windowed FFT, dB magnitude, no LPC
+        ├── fft_lpc.py                  # Windowed FFT + LPC spectral envelope, dB
+        ├── rms.py                      # RMS level over time (dB)
+        ├── sample_zoom.py              # Raw-sample scope: zoom into N samples with per-sample markers, pan/zoom for more
+        ├── silence_clipping_timeline.py# Silent / clipped windows over time
+        ├── spectral_centroid.py        # Spectral centroid + spectral spread over time
+        ├── spectral_centroid_recurrence_plot.py  # Recurrence plot of the spectral centroid
+        ├── spectral_evolution_phase_space.py     # 3D centroid/bandwidth/RMS phase space
+        ├── spectrogram.py              # STFT spectrogram
+        ├── stereo_correlation.py       # L/R correlation over time (stereo files only)
+        ├── waveform.py                 # Full-file oscilloscope view (time or sample axis)
+        └── zcr.py                      # Estimated dominant frequency over time (Hz), from zero-crossings
 ```
 
 ---

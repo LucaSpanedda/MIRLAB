@@ -3,12 +3,18 @@ import librosa
 import numpy as np
 import matplotlib.pyplot as plt
 
+# frame counts above this make the NxN matrix slow/heavy; just warn, don't block
+WARN_FRAMES = 4000
+
 def recurrence_matrix(data, threshold=None):
     N = len(data)
+    if N > WARN_FRAMES:
+        print(f"Warning: {N} frames -> a {N}x{N} recurrence matrix. "
+              f"Consider a larger hop_ms to speed this up.", file=sys.stderr)
     dist = np.abs(data.reshape(-1,1) - data.reshape(1,-1))
     if threshold is None:
         threshold = np.median(dist)
-    R = (dist <= threshold).astype(int)
+    R = dist <= threshold  # bool matrix: 8x less memory than the old int version
     return R
 
 def plot_recurrence_centroid(filename, hop_ms=100):

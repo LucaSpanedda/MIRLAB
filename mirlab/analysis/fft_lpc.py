@@ -11,12 +11,15 @@ from scipy.signal import freqz
 # ==============================================================================
 
 # extracts one window of frame_length samples in the file, for FFT and LPC
-def plot_fft_and_spectral_envelope(filename, frame_length=2048, lpc_order=16):
+def plot_fft_and_spectral_envelope(filename, frame_length=2048, lpc_order=16, center_time=None):
     # load file: return array size (y), sample rate (sr=None mean original SR)
     y, sr = librosa.load(filename, sr=None)
 
-    # take the center sample of the signal (len(y)//2)
-    center = len(y) // 2
+    # default: center of the file. Otherwise, center_time (seconds) picks the window.
+    if center_time is None:
+        center = len(y) // 2
+    else:
+        center = max(0, min(int(round(center_time * sr)), len(y) - 1))
     # clip 0 and frame the center from the middle of the signal
     start = max(0, center - frame_length // 2)
     # moves forward from the starting index
@@ -98,13 +101,14 @@ def plot_fft_and_spectral_envelope(filename, frame_length=2048, lpc_order=16):
 
 if __name__ == "__main__":
     if len(sys.argv) < 2:
-        print("Usage: python3 -m mirlab.analysis.fft <audio_file> [frame_length] [lpc_order]")
+        print("Usage: python3 -m mirlab.analysis.fft_lpc <audio_file> [frame_length] [lpc_order] [center_time]")
         sys.exit(1)
     filename = sys.argv[1]
 
     # optional parameters
     frame_length = 2048
     lpc_order = 16
+    center_time = None
 
     # parse optional command line arguments
     if len(sys.argv) > 2:
@@ -121,4 +125,11 @@ if __name__ == "__main__":
             print("Error: lpc_order should be an int")
             sys.exit(1)
 
-    plot_fft_and_spectral_envelope(filename, frame_length, lpc_order)
+    if len(sys.argv) > 4:
+        try:
+            center_time = float(sys.argv[4])
+        except ValueError:
+            print("Error: center_time should be a number of seconds")
+            sys.exit(1)
+
+    plot_fft_and_spectral_envelope(filename, frame_length, lpc_order, center_time)

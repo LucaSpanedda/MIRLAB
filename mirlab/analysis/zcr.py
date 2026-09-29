@@ -1,40 +1,28 @@
 import sys
 import numpy as np
+import librosa
 import matplotlib.pyplot as plt
-import scipy.io.wavfile as wav
-
-def zero_crossing_rate(signal, frame_size, hop_size):
-    zcr_values = []
-    for start in range(0, len(signal) - frame_size, hop_size):
-        frame = signal[start:start+frame_size]
-        crossings = np.where(np.diff(np.sign(frame)))[0]
-        zcr = len(crossings) / frame_size
-        zcr_values.append(zcr)
-    return np.array(zcr_values)
 
 def plot_zcr(filepath, frame_duration=0.05):
-    rate, data = wav.read(filepath)
+    y, sr = librosa.load(filepath, sr=None, mono=True)
 
-    # Mono
-    if data.ndim > 1:
-        data = data[:, 0]
+    frame_length = max(1, int(sr * frame_duration))
+    hop_length = frame_length  # no overlap
 
-    # Normalizza se interi
-    if np.issubdtype(data.dtype, np.integer):
-        data = data / np.iinfo(data.dtype).max
+    zcr = librosa.feature.zero_crossing_rate(y, frame_length=frame_length, hop_length=hop_length, center=False)[0]
+    times = librosa.frames_to_time(np.arange(len(zcr)), sr=sr, hop_length=hop_length)
 
-    frame_size = int(rate * frame_duration)
-    hop_size = frame_size  # Nessun overlap
-
-    zcr = zero_crossing_rate(data, frame_size, hop_size)
-
-    times = np.arange(len(zcr)) * (hop_size / rate)
+    # a sinusoid at f Hz crosses zero 2f times per second, so
+    # (crossings per frame / frame_length) * sr / 2 estimates the dominant
+    # frequency. This is an approximation: it's most meaningful on
+    # near-monophonic/pitched material (e.g. a single Faust oscillator), and
+    # gets noisy on noisy or polyphonic signals.
+    zcr_hz = zcr * sr / 2
 
     plt.figure(figsize=(12, 4), facecolor='white')
-    plt.plot(times, zcr, color='black', linewidth=1)
-    plt.xlabel(" ", color='black')
-    plt.ylabel("ZCR", color='black')    # etichetta Y aggiornata
-    plt.title(" ", color='black')
+    plt.plot(times, zcr_hz, color='black', linewidth=1)
+    plt.xlabel("Time (s)", color='black')
+    plt.ylabel("Estimated Frequency (Hz)", color='black')
     plt.grid(False)
     ax = plt.gca()
     ax.set_facecolor("white")
@@ -56,7 +44,7 @@ if __name__ == "__main__":
         try:
             frame_duration = float(sys.argv[2])
         except ValueError:
-            print("Errore: frame_duration deve essere un numero (secondi).")
+            print("Error: frame_duration must be a number (seconds).")
             sys.exit(1)
 
     plot_zcr(filename, frame_duration)
