@@ -43,18 +43,16 @@ def plot_spectrogram(filename, n_fft=2048, hop_length=512):
     plt.show()
 
 if __name__ == "__main__":
-    try:
-        with open(".selected_audio.txt", "r") as f:
-            filename = f.readline().strip()
-    except FileNotFoundError:
-        print("Errore: .selected_audio.txt non trovato.")
+    if len(sys.argv) < 2:
+        print("Usage: python3 -m mirlab.analysis.spectrogram <audio_file> [hop_length]")
         sys.exit(1)
+    filename = sys.argv[1]
 
     # Opzionale: lettura hop_length da argomento riga di comando
     hop_length = 512
-    if len(sys.argv) > 1:
+    if len(sys.argv) > 2:
         try:
-            hop_length = int(sys.argv[1])
+            hop_length = int(sys.argv[2])
         except ValueError:
             print("Attenzione: hop_length deve essere un intero, uso valore di default 512.")
 

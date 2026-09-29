@@ -46,17 +46,15 @@ def plot_zcr(filepath, frame_duration=0.05):
     plt.show()
 
 if __name__ == "__main__":
-    try:
-        with open(".selected_audio.txt", "r") as f:
-            filename = f.readline().strip()
-    except FileNotFoundError:
-        print("Errore: .selected_audio.txt non trovato.")
+    if len(sys.argv) < 2:
+        print("Usage: python3 -m mirlab.analysis.zcr <audio_file> [frame_duration]")
         sys.exit(1)
+    filename = sys.argv[1]
 
     frame_duration = 0.05  # default
-    if len(sys.argv) > 1:
+    if len(sys.argv) > 2:
         try:
-            frame_duration = float(sys.argv[1])
+            frame_duration = float(sys.argv[2])
         except ValueError:
             print("Errore: frame_duration deve essere un numero (secondi).")
             sys.exit(1)

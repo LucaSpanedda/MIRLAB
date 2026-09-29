@@ -97,28 +97,26 @@ def plot_fft_and_spectral_envelope(filename, frame_length=2048, lpc_order=16):
 # ==============================================================================
 
 if __name__ == "__main__":
-    try:
-        with open(".selected_audio.txt", "r") as f:
-            filename = f.readline().strip()
-    except FileNotFoundError:
-        print("Error: .selected_audio.txt not found")
+    if len(sys.argv) < 2:
+        print("Usage: python3 -m mirlab.analysis.fft <audio_file> [frame_length] [lpc_order]")
         sys.exit(1)
+    filename = sys.argv[1]
 
     # optional parameters
     frame_length = 2048
     lpc_order = 16
 
     # parse optional command line arguments
-    if len(sys.argv) > 1:
+    if len(sys.argv) > 2:
         try:
-            frame_length = int(sys.argv[1])
+            frame_length = int(sys.argv[2])
         except ValueError:
             print("Error: frame_length should be an int")
             sys.exit(1)
 
-    if len(sys.argv) > 2:
+    if len(sys.argv) > 3:
         try:
-            lpc_order = int(sys.argv[2])
+            lpc_order = int(sys.argv[3])
         except ValueError:
             print("Error: lpc_order should be an int")
             sys.exit(1)

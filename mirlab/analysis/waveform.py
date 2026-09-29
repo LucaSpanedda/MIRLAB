@@ -1,13 +1,9 @@
+import sys
 import numpy as np
 import scipy.io.wavfile as wav
-import matplotlib
-matplotlib.use('MacOSX')  # o "TkAgg" se su altri sistemi
 import matplotlib.pyplot as plt
 
-def plot_oscilloscope():
-    with open(".selected_audio.txt", "r") as f:
-        filename = f.readline().strip()
-
+def plot_oscilloscope(filename):
     rate, data = wav.read(filename)
 
     if data.ndim == 1:
@@ -40,4 +36,7 @@ def plot_oscilloscope():
     plt.show()
 
 if __name__ == "__main__":
-    plot_oscilloscope()
+    if len(sys.argv) < 2:
+        print("Usage: python3 -m mirlab.analysis.waveform <audio_file>")
+        sys.exit(1)
+    plot_oscilloscope(sys.argv[1])

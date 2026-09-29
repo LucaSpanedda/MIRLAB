@@ -1,20 +1,16 @@
 # MIRLAB
 
-**Mirlab** is a terminal-based audio analysis toolkit designed for inspection of
-audio files.
-It features a TUI (Text User Interface),
-automated script discovery,
-and modular audio feature extraction using Python.
+**Mirlab** is a minimal, terminal-based audio analysis toolkit for inspecting
+audio files (WAV, MP3, FLAC, ...).
 
 ---
 
 ## What It Does
 
-- Lets you **select a `.wav` file** via graphical file picker (Tkinter)
-- Displays **key info** about the file: sample rate, duration, channels
-- Launches a **TUI menu** (based on [Textual](https://textual.textualize.io/))
-- Each analysis is a separate Python module located in the `mirlab/analysis/` directory
-- The TUI is **automatically populated** with all available analysis scripts
+- Scans this folder for audio files (or lets you type a custom path) and asks you to pick one
+- Shows a numbered terminal menu of all available analyses
+- Each analysis is a standalone Python module in `mirlab/analysis/`
+- The menu is **automatically populated** with all available analysis scripts — no GUI dependencies required
 
 ---
 
@@ -22,87 +18,57 @@ and modular audio feature extraction using Python.
 
 - Python **3.8+**
 
-### Python Dependencies
-
 ```bash
 pip install -r requirements.txt
-```
-
-Or manually:
-
-```bash
-pip install numpy scipy matplotlib librosa textual
-```
-
-Tkinter is not distributed through PyPI and must be installed in other ways:
-
-Debian:
-```bash
-sudo apt install python3-tk
-```
-MacOS:
-```bash
-brew install python-tk
-```
-
----
-
-## Installation
-
-```bash
-git clone https://github.com/LucaSpanedda/MIRLAB.git
-cd MIRLAB
-pip install .
-```
-
-After installation, you can launch the tool from anywhere using:
-
-```bash
-mirlab
 ```
 
 ---
 
 ## Usage
 
-1. A GUI will ask you to select a `.wav` file.
-2. After selection, a clean black-and-white terminal menu will appear.
-3. Choose an analysis from the list — it will open a plot or perform computation.
+From the project root:
+
+```bash
+python3 main.py
+```
+
+1. Pick an audio file from the list (or enter a custom path).
+2. Pick an analysis from the menu.
+3. A plot window opens (via matplotlib). Close it to return to the menu and pick another analysis, or exit.
 
 ---
 
-## 📂 Folder Structure
+## Folder Structure
 
 ```
-mirlab/
+MIRLAB-main/
 │
-├── analysis/              # Drop your custom analysis scripts here
-│   ├── fft.py
-│   ├── recurrence.py
-│   ├── spectral_centroid.py
-│   ├── oscilloscope.py
-│   └── ...
+├── main.py                # Entry point — run this
+├── requirements.txt
 │
-├── menu.py                # TUI menu using Textual
-├── selector.py            # File selector using Tkinter
-├── launcher.py            # Entry point (used by the CLI)
-├── menu.tcss              # Textual style sheet (black & white theme)
-│
-├── setup.py               # Install config
-└── README.md              # This file
+└── mirlab/
+    └── analysis/           # Drop your custom analysis scripts here
+        ├── fft.py
+        ├── rms.py
+        ├── spectral_centroid.py
+        ├── spectral_centroid_recurrence_plot.py
+        ├── spectral_evolution_phase_space.py
+        ├── spectrogram.py
+        ├── waveform.py
+        └── zcr.py
 ```
 
 ---
 
 ## Adding New Analyses
 
-Simply add a new `.py` script to the `mirlab/analysis/` folder. The script must be executable via:
+Add a new `.py` script to `mirlab/analysis/`. It must be runnable as:
 
 ```bash
-python3 -m mirlab.analysis.your_script
+python3 -m mirlab.analysis.your_script <audio_file> [optional args...]
 ```
 
-The name will appear automatically in the menu, formatted in a readable way.
+Its name will appear automatically in the menu, formatted in a readable way.
 
 ---
 
@@ -116,5 +82,5 @@ Copyright (C) 2025 Luca Spanedda
 
 ## Contributing
 
-Pull requests and forks are welcome.  
+Pull requests and forks are welcome.
 Open an issue for suggestions or bugs.

@@ -1,3 +1,4 @@
+import sys
 import librosa
 import numpy as np
 import matplotlib.pyplot as plt
@@ -30,6 +31,17 @@ def plot_recurrence_centroid(filename, hop_ms=100):
     plt.show()
 
 if __name__ == '__main__':
-    with open(".selected_audio.txt") as f:
-        path = f.readline().strip()
-    plot_recurrence_centroid(path)
+    if len(sys.argv) < 2:
+        print("Usage: python3 -m mirlab.analysis.spectral_centroid_recurrence_plot <audio_file> [hop_ms]")
+        sys.exit(1)
+    filename = sys.argv[1]
+
+    hop_ms = 100  # default
+    if len(sys.argv) > 2:
+        try:
+            hop_ms = int(sys.argv[2])
+        except ValueError:
+            print("Errore: hop_ms deve essere un intero.")
+            sys.exit(1)
+
+    plot_recurrence_centroid(filename, hop_ms)
