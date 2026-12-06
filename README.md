@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/logo.png" width="200" alt="MIRLAB logo"></p>
+
 # MIRLAB
 
 **MIRLAB** is a minimal audio analysis toolkit for inspecting audio files
@@ -180,3 +182,6 @@ Copyright (C) 2025 Luca Spanedda
 
 Pull requests and forks are welcome.
 Open an issue for suggestions or bugs.
+
+The logo is the Spectral Space (loudness / brightness / noisiness) of the
+first minute of an excerpt of *In/Finite*, as MIRLAB draws it.
