@@ -214,12 +214,19 @@ def show(layout, title="MIRLAB"):
     for tool in layout.select({"type": SaveTool}):
         tool.filename = file_slug(title)
     html = file_html(layout, INLINE, title)
-    html = html.replace("</head>", PAGE_STYLE + "</head>", 1)
-    show_html(html)
+    show_html(_into_head(html, PAGE_STYLE))
+
+
+def _into_head(html, snippet):
+    # Insert right after the document's opening <head> tag. Not before the
+    # first "</head>": inlined Bokeh JS (3.10+) contains that string itself,
+    # and splicing there broke the script and showed the JS as page text.
+    m = re.search(r"<head\b[^>]*>", html, re.I)
+    return html[:m.end()] + snippet + html[m.end():] if m else snippet + html
 
 
 def show_html(html):
-    html = html.replace("</head>", SAVE_SCRIPT + "</head>", 1)
+    html = _into_head(html, SAVE_SCRIPT)
     out = os.environ.get("MIRLAB_OUT")
     if out:
         with open(out, "w", encoding="utf-8") as f:
