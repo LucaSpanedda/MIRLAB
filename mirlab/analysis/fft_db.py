@@ -1,80 +1,34 @@
 #!/usr/bin/env python3
 
-import sys
 import numpy as np
-import matplotlib.pyplot as plt
-import librosa
+from mirlab.analysis import _spectrum
 
-# ==============================================================================
-# MAIN FUNCTION
-# ==============================================================================
+NAME = "FFT (dB)"
+CATEGORY = "Spectral"
+# frame_length 0 = the whole selection (or file); > 0 = that many samples at its center
+PARAMS = [("frame_length", 0), ("channel", 0)]
+
 
 # windowed FFT magnitude in dB, no LPC envelope (see fft_lpc.py for that)
-def plot_fft_db(filename, frame_length=2048, center_time=None):
-    y, sr = librosa.load(filename, sr=None)
+def compute(filename, frame_length=0, center_time=None, channel=0):
+    frame, sr, n_total, fl = _spectrum.load_frame(filename, frame_length, center_time, channel)
+    freqs, spectrum, _, _ = _spectrum.magnitude(frame, sr, fl)
+    return freqs, _spectrum.to_db(spectrum), sr, n_total, fl
 
-    # default: center of the file. Otherwise, center_time (seconds) picks the window.
-    if center_time is None:
-        center = len(y) // 2
-    else:
-        center = max(0, min(int(round(center_time * sr)), len(y) - 1))
-
-    start = max(0, center - frame_length // 2)
-    end = min(len(y), start + frame_length)
-    frame = y[start:end]
-
-    windowed = frame * np.hanning(len(frame))
-
-    n_fft = frame_length * 4
-    spectrum = np.abs(np.fft.fft(windowed, n=n_fft))[:n_fft // 2]
-    spectrum_db = 20 * np.log10(spectrum + 1e-12)
-    spectrum_db -= np.max(spectrum_db)
-    freqs = np.linspace(0, sr / 2, n_fft // 2)
-
-    fig, ax = plt.subplots(figsize=(12, 5))
-    ax.plot(freqs, spectrum_db, color="black", linewidth=1)
-    ax.set_xlabel("Hz", color='black')
-    ax.set_ylabel("FFT dB", color='black')
-    ax.set_xlim(0, sr / 2)
-    ax.set_ylim(-100, 0)
-
-    ax.set_facecolor('white')
-    ax.spines['top'].set_visible(False)
-    ax.spines['right'].set_visible(False)
-    ax.spines['left'].set_color('black')
-    ax.spines['bottom'].set_color('black')
-    ax.tick_params(colors='black')
-    ax.grid(False)
-
-    fig.patch.set_facecolor('white')
-    plt.tight_layout()
-    plt.show()
-
-
-# ==============================================================================
-# COMMAND-LINE ENTRY POINT
-# ==============================================================================
 
 if __name__ == "__main__":
-    if len(sys.argv) < 2:
-        print("Usage: python3 -m mirlab.analysis.fft_db <audio_file> [frame_length] [center_time]")
-        sys.exit(1)
-    filename = sys.argv[1]
+    from bokeh.layouts import column
+    from mirlab import webplot
 
-    frame_length = 2048
-    if len(sys.argv) > 2:
-        try:
-            frame_length = int(sys.argv[2])
-        except ValueError:
-            print("Error: frame_length should be an int")
-            sys.exit(1)
+    filename, (frame_length, channel) = webplot.parse_args(
+        "Usage: python3 -m mirlab.analysis.fft_db <audio_file> [frame_length] [channel] (0 = mix of all channels)", PARAMS)
+    freqs, spectrum_db, sr, n_total, fl = compute(filename, frame_length, channel=channel)
+    f, s = webplot.peak_decimate(freqs, spectrum_db)
 
-    center_time = None
-    if len(sys.argv) > 3:
-        try:
-            center_time = float(sys.argv[3])
-        except ValueError:
-            print("Error: center_time should be a number of seconds")
-            sys.exit(1)
-
-    plot_fft_db(filename, frame_length, center_time)
+    title = webplot.title_for(NAME, filename, sr, n_total)
+    title = webplot.with_channel(title, filename, channel)
+    p = webplot.new_figure(x_range=(0, sr / 2), y_range=(-100, 0),
+                           x_axis_label="Hz", y_axis_label="FFT dB")
+    p.line(f, s, line_color="black", line_width=1)
+    webplot.show(column(webplot.heading(title), p, webplot.note(_spectrum.frame_note(fl, n_total, sr))),
+                 title=title)

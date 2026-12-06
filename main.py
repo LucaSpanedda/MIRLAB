@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""MIRLAB — terminal audio analysis toolkit.
+"""MIRLAB — terminal menu (the app window is: python3 -m mirlab).
 
 Run with: python3 main.py
+Each analysis opens its plot in the default browser.
 """
 
 import os
@@ -10,7 +11,6 @@ import subprocess
 import sys
 
 ROOT_DIR = os.path.dirname(os.path.abspath(__file__))
-ANALYSIS_DIR = os.path.join(ROOT_DIR, "mirlab", "analysis")
 AUDIO_EXTENSIONS = (".wav", ".mp3", ".flac", ".aiff", ".aif", ".ogg", ".m4a")
 SKIP_DIRS = {".git", "build", "mirlab.egg-info", "__pycache__", "mirlab"}
 
@@ -65,54 +65,25 @@ def section(title):
 
 
 # ==============================================================================
-# ANALYSIS DISPLAY NAMES & GROUPING
+# ANALYSIS NAMES & GROUPING (NAME / CATEGORY / PARAMS declared in each module)
 # ==============================================================================
 
-# explicit display names for correct acronym casing (FFT, LPC, dB, RMS, ZCR, L/R);
-# any module without an entry here falls back to a title-cased version of its
-# filename, so a custom script dropped into mirlab/analysis/ still shows up
-DISPLAY_NAMES = {
-    "audio_info": "Audio Info",
-    "fft_linear": "FFT (linear)",
-    "fft_db": "FFT (dB)",
-    "fft_lpc": "FFT + LPC (dB)",
-    "rms": "RMS (dB)",
-    "sample_zoom": "Sample Zoom (scope)",
-    "silence_clipping_timeline": "Silence & Clipping Timeline",
-    "spectral_centroid_recurrence_plot": "Spectral Centroid Recurrence Plot",
-    "stereo_correlation": "Stereo Correlation (L/R)",
-    "waveform": "Waveform (scope)",
-    "zcr": "Zero-Crossing Rate (Hz)",
-}
+from mirlab import registry
 
-# grouping for the menu; any module not listed here lands in "Other"
-CATEGORIES = [
-    ("File Info", ["audio_info"]),
-    ("Levels & Dynamics", ["rms", "silence_clipping_timeline"]),
-    ("Spectral", ["fft_linear", "fft_db", "fft_lpc", "spectrogram",
-                  "spectral_centroid", "spectral_centroid_recurrence_plot",
-                  "spectral_evolution_phase_space"]),
-    ("Time Domain", ["waveform", "sample_zoom", "zcr"]),
-    ("Stereo", ["stereo_correlation"]),
-]
+ANALYSES = {a["id"]: a for a in registry.discover()}
 
 
 def display_name(module_name):
-    return DISPLAY_NAMES.get(module_name, module_name.replace('_', ' ').title())
+    return ANALYSES[module_name]["name"] if module_name in ANALYSES else module_name.replace('_', ' ').title()
 
 
 def grouped_modules(modules):
-    available = set(modules)
-    used = set()
     groups = []
-    for cat_name, mods in CATEGORIES:
-        present = [m for m in mods if m in available]
-        if present:
-            groups.append((cat_name, present))
-            used.update(present)
-    leftover = sorted(available - used)
-    if leftover:
-        groups.append(("Other", leftover))
+    for mod in modules:
+        cat = ANALYSES[mod]["category"] if mod in ANALYSES else registry.DEFAULT_CATEGORY
+        if not groups or groups[-1][0] != cat:
+            groups.append((cat, []))
+        groups[-1][1].append(mod)
     return groups
 
 
@@ -162,11 +133,7 @@ def choose_audio_file():
 
 
 def list_analysis_modules():
-    modules = sorted(
-        f[:-3] for f in os.listdir(ANALYSIS_DIR)
-        if f.endswith(".py") and f != "__init__.py"
-    )
-    return modules
+    return list(ANALYSES)
 
 
 def choose_analysis(modules):
@@ -196,7 +163,7 @@ def choose_analysis(modules):
 
 def prompt_sample_range():
     print()
-    print(dim("  Sample range for the scope view (in samples). Enter for default 0-200."))
+    print(dim("  Sample range for the scope view (in samples). Enter for the whole file (first 20000 samples)."))
     raw = input(f"  Range, e.g. {dim('200-1000')} (or just the first sample): ").strip()
     if not raw:
         return []

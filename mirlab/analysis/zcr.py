@@ -1,10 +1,16 @@
-import sys
+#!/usr/bin/env python3
+
+from mirlab.audio import load_mono
 import numpy as np
 import librosa
-import matplotlib.pyplot as plt
 
-def plot_zcr(filepath, frame_duration=0.05):
-    y, sr = librosa.load(filepath, sr=None, mono=True)
+NAME = "Zero-Crossing Rate (Hz)"
+CATEGORY = "Time Domain"
+PARAMS = [("frame_duration", 0.05), ("channel", 0)]
+
+
+def compute(filepath, frame_duration=0.05, channel=0):
+    y, sr = load_mono(filepath, channel)
 
     frame_length = max(1, int(sr * frame_duration))
     hop_length = frame_length  # no overlap
@@ -18,33 +24,26 @@ def plot_zcr(filepath, frame_duration=0.05):
     # near-monophonic/pitched material (e.g. a single Faust oscillator), and
     # gets noisy on noisy or polyphonic signals.
     zcr_hz = zcr * sr / 2
+    return times, zcr_hz, sr, len(y)
 
-    plt.figure(figsize=(12, 4), facecolor='white')
-    plt.plot(times, zcr_hz, color='black', linewidth=1)
-    plt.xlabel("Time (s)", color='black')
-    plt.ylabel("Estimated Frequency (Hz)", color='black')
-    plt.grid(False)
-    ax = plt.gca()
-    ax.set_facecolor("white")
-    ax.tick_params(axis='both', colors='black')
-    for spine in ax.spines.values():
-        spine.set_color('black')
-
-    plt.tight_layout()
-    plt.show()
 
 if __name__ == "__main__":
-    if len(sys.argv) < 2:
-        print("Usage: python3 -m mirlab.analysis.zcr <audio_file> [frame_duration]")
-        sys.exit(1)
-    filename = sys.argv[1]
+    from bokeh.layouts import column
+    from mirlab import webplot
 
-    frame_duration = 0.05  # default
-    if len(sys.argv) > 2:
-        try:
-            frame_duration = float(sys.argv[2])
-        except ValueError:
-            print("Error: frame_duration must be a number (seconds).")
-            sys.exit(1)
+    filename, (frame_duration, channel) = webplot.parse_args(
+        "Usage: python3 -m mirlab.analysis.zcr <audio_file> [frame_duration] [channel] (0 = mix of all channels)", PARAMS)
+    times, zcr_hz, sr, n = compute(filename, frame_duration, channel=channel)
+    if len(times) == 0:
+        webplot.fail(f"The signal is shorter than one frame ({frame_duration} s): select a longer chunk "
+                     f"or lower frame_duration.")
+    times = times + webplot.offset_seconds(sr)
 
-    plot_zcr(filename, frame_duration)
+    title = webplot.title_for(NAME, filename, sr, n)
+    title = webplot.with_channel(title, filename, channel)
+    p = webplot.new_figure(height=320, x_axis_label="Time (s)", y_axis_label="Estimated Frequency (Hz)")
+    p.line(times, zcr_hz, line_color="black", line_width=1)
+    webplot.show(column(webplot.heading(title), p,
+                        webplot.note(f"Frames of {frame_duration} s, no overlap. Frequency = crossings per second / 2: "
+                                     f"meaningful on near-monophonic, pitched signals.")),
+                 title=title)

@@ -1,5 +1,6 @@
+bokeh
 librosa
-matplotlib
 numpy
 scipy
 soundfile
+pywebview

@@ -1,12 +1,18 @@
-import sys
+#!/usr/bin/env python3
+
+from mirlab.audio import load_mono
 import librosa
 import numpy as np
-import matplotlib.pyplot as plt
 from scipy.ndimage import gaussian_filter1d
 
-def plot_rms_db(filename, hop_ms=50, smooth=True):
-    y, sr = librosa.load(filename, sr=None, mono=True)
-    hop_length = int(sr * hop_ms / 1000)
+NAME = "RMS (dB)"
+CATEGORY = "Levels & Dynamics"
+PARAMS = [("hop_ms", 50), ("channel", 0)]
+
+
+def compute(filename, hop_ms=50, smooth=True, channel=0):
+    y, sr = load_mono(filename, channel)
+    hop_length = max(1, int(sr * hop_ms / 1000))
 
     rms = librosa.feature.rms(y=y, hop_length=hop_length)[0]
     rms_db = librosa.amplitude_to_db(rms, ref=np.max)
@@ -15,36 +21,22 @@ def plot_rms_db(filename, hop_ms=50, smooth=True):
         rms_db = gaussian_filter1d(rms_db, sigma=1)
 
     times = librosa.frames_to_time(np.arange(len(rms_db)), sr=sr, hop_length=hop_length)
+    return times, rms_db, sr, len(y)
 
-    plt.figure(figsize=(10, 4), facecolor='white')
-    plt.plot(times, rms_db, color='black', linewidth=1)
-    plt.xlabel(" ", color='black')
-    plt.ylabel("RMS dB", color='black')
-    plt.title(" ", color='black')
 
-    ax = plt.gca()
-    ax.set_facecolor("white")
-    ax.tick_params(axis='both', colors='black')
-    ax.spines['top'].set_visible(False)
-    ax.spines['right'].set_visible(False)
-    ax.spines['left'].set_color('black')
-    ax.spines['bottom'].set_color('black')
+if __name__ == "__main__":
+    from bokeh.layouts import column
+    from mirlab import webplot
 
-    plt.tight_layout()
-    plt.show()
+    filename, (hop_ms, channel) = webplot.parse_args(
+        "Usage: python3 -m mirlab.analysis.rms <audio_file> [hop_ms] [channel] (0 = mix of all channels)", PARAMS)
+    times, rms_db, sr, n = compute(filename, hop_ms, channel=channel)
+    times = times + webplot.offset_seconds(sr)
 
-if __name__ == '__main__':
-    if len(sys.argv) < 2:
-        print("Usage: python3 -m mirlab.analysis.rms <audio_file> [hop_ms]")
-        sys.exit(1)
-    filename = sys.argv[1]
-
-    hop_ms = 50  # default
-    if len(sys.argv) > 2:
-        try:
-            hop_ms = int(sys.argv[2])
-        except ValueError:
-            print("Errore: hop_ms deve essere un intero.")
-            sys.exit(1)
-
-    plot_rms_db(filename, hop_ms)
+    title = webplot.title_for(NAME, filename, sr, n)
+    title = webplot.with_channel(title, filename, channel)
+    p = webplot.new_figure(height=320, x_axis_label="Time (s)", y_axis_label="RMS dB (0 = loudest frame)")
+    p.line(times, rms_db, line_color="black", line_width=1)
+    webplot.show(column(webplot.heading(title), p,
+                        webplot.note(f"Hop {hop_ms} ms, frame 2048 samples, Gaussian smoothing (sigma 1 frame).")),
+                 title=title)

@@ -1,0 +1,651 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>MIRLAB</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    display: flex; background: #fff; color: #000;
+    font: 12px/1.45 Menlo, Consolas, "DejaVu Sans Mono", monospace;
+    -webkit-user-select: none; user-select: none;
+  }
+  /* ---------------------------------------------------------------- sidebar */
+  aside {
+    width: 250px; flex: none; border-right: 1px solid #000;
+    display: flex; flex-direction: column; min-height: 0;
+  }
+  .brand { padding: 18px 18px 14px; font-size: 14px; letter-spacing: .32em; }
+  .brand span { display: block; margin-top: 2px; font-size: 10px; letter-spacing: .08em; color: #888; }
+  #list { flex: 1; overflow: auto; padding: 0 10px 10px; }
+  .cat { margin: 14px 8px 4px; font-size: 10px; letter-spacing: .14em; text-transform: uppercase; color: #888; }
+  .item { padding: 4px 8px; border: 1px solid transparent; cursor: pointer; }
+  .item:hover { border-color: #000; }
+  .item.sel { background: #000; color: #fff; }
+  .item.busy::after { content: " …"; }
+  #paramsbox { border-top: 1px solid #000; padding: 12px 18px 16px; }
+  #paramsbox h3 { margin: 0 0 8px; font-size: 10px; letter-spacing: .14em; text-transform: uppercase; color: #888; font-weight: normal; }
+  #pname { margin-bottom: 6px; }
+  label.p { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 5px 0; }
+  input[type=number] {
+    width: 92px; font: inherit; color: #000; background: #fff; border: 1px solid #000;
+    padding: 2px 5px; border-radius: 0; -webkit-user-select: text; user-select: text;
+  }
+  .none { color: #888; }
+  button {
+    font: inherit; color: #000; background: #fff; border: 1px solid #000;
+    padding: 3px 12px; cursor: pointer; border-radius: 0;
+  }
+  button:hover:not(:disabled) { background: #000; color: #fff; }
+  button:disabled { color: #bbb; border-color: #bbb; cursor: default; }
+  #run { margin-top: 10px; width: 100%; }
+  /* ------------------------------------------------------------------- main */
+  main { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: auto; }
+  #drop {
+    margin: 22px; flex: 1; min-height: 220px; border: 1px dashed #000;
+    display: flex; align-items: center; justify-content: center; text-align: center;
+    cursor: pointer; color: #000; flex-direction: column;
+  }
+  #drop small { display: block; margin-top: 6px; color: #888; }
+  body.over #drop, body.over #wavebox { background: #000; color: #fff; }
+  #loaded { display: none; flex-direction: column; padding: 18px 22px 22px; gap: 10px; }
+  body.has-file #drop { display: none; }
+  body.has-file #loaded { display: flex; }
+  #filename { font-size: 14px; display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+  #filename .dim { color: #888; font-size: 12px; }
+  #filename a { color: #888; cursor: pointer; text-decoration: underline; font-size: 11px; }
+  #wavebox { position: relative; border: 1px solid #000; }
+  #wave { display: block; width: 100%; height: 300px; cursor: text; }
+  #over { display: block; width: 100%; height: 34px; border-top: 1px solid #000; cursor: pointer; }
+  #axis { display: block; width: 100%; height: 22px; border-top: 1px solid #ddd; }
+  .bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .bar .sp { flex: 1; }
+  .readout { color: #000; white-space: pre; }
+  .readout .dim { color: #888; }
+  #status { min-height: 1.45em; white-space: pre-wrap; -webkit-user-select: text; user-select: text; }
+  #status.err::before { content: "Error  "; font-weight: bold; }
+  #status a { color: #000; }
+  #info { margin-top: 6px; border-top: 1px solid #000; padding-top: 10px; }
+  #info h3 { margin: 0 0 8px; font-size: 10px; letter-spacing: .14em; text-transform: uppercase; color: #888; font-weight: normal; }
+  #info dl { margin: 0; display: grid; grid-template-columns: max-content 1fr; column-gap: 26px; row-gap: 2px;
+             -webkit-user-select: text; user-select: text; }
+  #info dt { color: #666; }
+  #info dd { margin: 0; }
+  #info dt.ch { margin-top: 8px; } #info dt.ch + dd { margin-top: 8px; }
+  .keys { color: #888; font-size: 11px; }
+</style></head>
+<body>
+<aside>
+  <div class="brand">MIRLAB<span>audio analysis</span></div>
+  <div id="list"></div>
+  <div id="paramsbox">
+    <h3>Parameters</h3>
+    <div id="pname" class="none">choose an analysis</div>
+    <div id="params"></div>
+    <button id="run" disabled>Run on selection</button>
+  </div>
+</aside>
+<main>
+  <div id="drop">drop an audio file here<small>or click to choose one</small></div>
+  <input id="file" type="file" accept="audio/*,.wav,.flac,.ogg,.mp3,.aif,.aiff,.m4a,.caf,.w64" hidden>
+  <div id="loaded">
+    <div id="filename"></div>
+    <div id="wavebox">
+      <canvas id="wave"></canvas>
+      <canvas id="axis"></canvas>
+      <canvas id="over"></canvas>
+    </div>
+    <div class="bar">
+      <button id="play" title="Space">▶ play</button>
+      <button id="zsel" title="Z">zoom to selection</button>
+      <button id="zall" title="F">whole file</button>
+      <button id="clear" title="Esc">clear selection</button>
+      <span class="sp"></span>
+      <span id="hover" class="readout"></span>
+    </div>
+    <div class="readout" id="selread"></div>
+    <div id="status"></div>
+    <div class="keys">drag = select · drag an edge = adjust · wheel / pinch = zoom · horizontal scroll or shift+wheel = move · bottom strip = navigate · space = play · Z F Esc</div>
+    <div id="info"><h3>File</h3><dl id="rows"></dl></div>
+  </div>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const MUTE = new URLSearchParams(location.search).has("mute");
+const DPR = () => window.devicePixelRatio || 1;
+
+// ============================================================================
+// state
+// ============================================================================
+let analyses = [], current = null;
+const paramValues = {};     // analysis id -> values typed by the user (kept while the app runs)
+let file = null;            // {name, sr, frames, channels, rows}
+let view = [0, 1];          // visible range [v0, v1) in samples (floats)
+let sel = null;             // [s0, s1) in samples, or null = whole file
+let wave = null;            // last /api/peaks answer for the main view
+let waveFor = null;         // the view it was fetched for
+let overData = null;        // peaks of the whole file for the overview strip
+let hoverX = null;          // mouse x on the waveform (css px)
+let playhead = null;        // sample position while playing
+let fetchSeq = 0;
+
+// ============================================================================
+// analyses list + parameters
+// ============================================================================
+async function loadAnalyses() {
+  analyses = await (await fetch("/api/analyses")).json();
+  const list = $("list"); list.innerHTML = "";
+  let cat = null;
+  for (const a of analyses) {
+    if (a.category !== cat) {
+      cat = a.category;
+      const c = document.createElement("div"); c.className = "cat"; c.textContent = cat; list.append(c);
+    }
+    const d = document.createElement("div");
+    d.className = "item"; d.textContent = a.name; d.dataset.id = a.id;
+    d.onclick = () => { select(a.id); run(); };
+    list.append(d);
+  }
+}
+
+function select(id) {
+  current = analyses.find(a => a.id === id);
+  document.querySelectorAll(".item").forEach(e => e.classList.toggle("sel", e.dataset.id === id));
+  $("pname").textContent = current.name; $("pname").className = "";
+  const box = $("params"); box.innerHTML = "";
+  if (!current.params.length) box.innerHTML = '<div class="none">none</div>';
+  for (const p of current.params) {
+    const l = document.createElement("label"); l.className = "p"; l.textContent = p.name;
+    const i = document.createElement("input");
+    i.type = "number"; i.step = Number.isInteger(p.default) ? "1" : "any";
+    const saved = paramValues[current.id] && paramValues[current.id][p.name];
+    i.value = saved !== undefined ? saved : p.default;
+    i.title = "default: " + p.default;
+    i.addEventListener("input", () => { (paramValues[current.id] = paramValues[current.id] || {})[p.name] = i.value; });
+    i.addEventListener("keydown", e => { if (e.key === "Enter") run(); e.stopPropagation(); });
+    l.append(i); box.append(l);
+  }
+  updateRunButton();
+}
+
+function updateRunButton() {
+  const b = $("run");
+  b.disabled = !current || !file;
+  b.textContent = sel ? "Run on selection" : "Run on whole file";
+}
+
+async function run() {
+  if (!current) return setStatus("Choose an analysis in the list.");
+  if (!file) return setStatus(`Drop an audio file to run "${current.name}".`);
+  const a = current;
+  const args = [...$("params").querySelectorAll("input")].map(i => i.value).join(",");
+  const range = sel ? `&start=${Math.floor(sel[0])}&end=${Math.ceil(sel[1])}` : "";
+  const where = sel ? `${fmtT(sel[0] / file.sr)}–${fmtT(sel[1] / file.sr)} s` : "whole file";
+  const title = `${a.name} — ${file.name} — ${where}`;
+  // browser mode: open the window now, inside the click (popup blockers allow it)
+  const app = !!(window.pywebview && window.pywebview.api && window.pywebview.api.open_plot);
+  let win = null;
+  if (!app) {
+    win = window.open("", "_blank");
+    if (win) { win.document.write('<title>MIRLAB</title><body style="font:12px Menlo,monospace;padding:22px">Computing…</body>'); win.document.close(); }
+  }
+  const item = document.querySelector(`.item[data-id="${a.id}"]`);
+  item && item.classList.add("busy");
+  setStatus(`${a.name} on ${where} …`);
+  try {
+    const r = await fetch(`/api/run?analysis=${encodeURIComponent(a.id)}&args=${encodeURIComponent(args)}${range}`, { method: "POST" });
+    if (!r.ok) { if (win) win.close(); return setStatus(`${a.name}: ${await r.text()}`, true); }
+    const id = (await r.json()).id;
+    if (app) {
+      await window.pywebview.api.open_plot(id, title);
+      setStatus(`${a.name} on ${where}: opened in a new window.`);
+    } else if (win && !win.closed) {
+      win.location.href = "/plot/" + id;
+      setStatus(`${a.name} on ${where}: opened in a new window.`);
+    } else {
+      setStatus("");
+      const s = $("status"); s.append(`${a.name} on ${where} is ready, but the window was blocked: `);
+      const l = document.createElement("a"); l.href = "/plot/" + id; l.target = "_blank"; l.textContent = "open it";
+      s.append(l);
+    }
+  } catch (e) {
+    if (win) win.close();
+    setStatus(String(e), true);
+  } finally {
+    item && item.classList.remove("busy");
+  }
+}
+
+function setStatus(text, err = false) { const s = $("status"); s.className = err ? "err" : ""; s.textContent = text; }
+
+// ============================================================================
+// loading a file
+// ============================================================================
+async function uploadFile(f) {
+  if (!f) return;
+  setStatus(`Loading ${f.name} …`);
+  document.body.classList.add("has-file");
+  try {
+    const r = await fetch(`/api/load?name=${encodeURIComponent(f.name)}`, { method: "POST", body: f });
+    if (!r.ok) throw new Error(await r.text());
+    loaded(await r.json());
+  } catch (e) {
+    if (!file) document.body.classList.remove("has-file");
+    setStatus(String(e.message || e), true);
+  }
+}
+
+async function chooseFile() {
+  if (window.pywebview && window.pywebview.api && window.pywebview.api.choose_file) {
+    const res = await window.pywebview.api.choose_file();
+    if (!res || res.cancelled) return;
+    if (res.error) return setStatus(res.error, true);
+    document.body.classList.add("has-file");
+    loaded(res);
+  } else {
+    $("file").click();
+  }
+}
+
+function loaded(info) {
+  stopAudio(); audioBuf = null; audioFor = null;
+  file = info;
+  sel = null; view = [0, file.frames]; wave = null; overData = null;
+  const dur = file.frames / file.sr;
+  $("filename").innerHTML = "";
+  const n = document.createElement("span"); n.textContent = file.name;
+  const d = document.createElement("span"); d.className = "dim";
+  d.textContent = `${file.sr} Hz · ${file.channels} ch · ${fmtT(dur)} s · ${file.frames.toLocaleString("en")} samples`;
+  const o = document.createElement("a"); o.textContent = "open another…"; o.onclick = chooseFile;
+  $("filename").append(n, d, o);
+  // file info as a vertical list
+  const dl = $("rows"); dl.innerHTML = "";
+  for (const [k, v] of file.rows) {
+    const dt = document.createElement("dt"), dd = document.createElement("dd");
+    dt.textContent = k; dd.textContent = v;
+    if (/^Peak level/.test(k)) dt.className = "ch";
+    dl.append(dt, dd);
+  }
+  setStatus("");
+  updateSel(); updateRunButton();
+  if (MUTE) { $("play").disabled = true; $("play").textContent = "▶ (muted)"; }
+  resize();
+  fetchOverview();
+}
+
+// ============================================================================
+// waveform: fetching
+// ============================================================================
+function waveWidth() { return Math.max(1, Math.round($("wave").clientWidth * DPR())); }
+
+let fetchPending = false;
+function requestWave() {
+  if (fetchPending || !file) return;
+  fetchPending = true;
+  requestAnimationFrame(async () => {
+    fetchPending = false;
+    const seq = ++fetchSeq;
+    const v = [Math.max(0, Math.floor(view[0])), Math.min(file.frames, Math.ceil(view[1]))];
+    try {
+      const r = await fetch(`/api/peaks?start=${v[0]}&end=${v[1]}&width=${waveWidth()}`);
+      if (!r.ok) return;
+      const data = await r.json();
+      if (seq < fetchSeq) return;   // a newer view was requested meanwhile
+      wave = data; waveFor = v;
+      drawWave();
+    } catch (e) { /* server gone: nothing to draw */ }
+  });
+}
+
+async function fetchOverview() {
+  const w = Math.max(1, Math.round($("over").clientWidth * DPR()));
+  const r = await fetch(`/api/peaks?start=0&end=${file.frames}&width=${w}`);
+  if (r.ok) { overData = await r.json(); drawOver(); }
+}
+
+// ============================================================================
+// waveform: drawing
+// ============================================================================
+function x2s(x) { return view[0] + (x / $("wave").clientWidth) * (view[1] - view[0]); }
+function s2x(s) { return (s - view[0]) / (view[1] - view[0]) * $("wave").clientWidth; }
+
+function setupCanvas(c) {
+  const r = DPR(), w = Math.round(c.clientWidth * r), h = Math.round(c.clientHeight * r);
+  if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+  const ctx = c.getContext("2d"); ctx.setTransform(r, 0, 0, r, 0, 0);
+  return [ctx, c.clientWidth, c.clientHeight];
+}
+
+function drawSignal(ctx, data, W, top, H, ch, toX) {
+  // toX(sample) -> css px. data: /api/peaks answer
+  const mid = top + H / 2, amp = H / 2 * 0.92;
+  const yOf = v => mid - Math.max(-1.05, Math.min(1.05, v)) * amp;
+  if (data.mode === "minmax") {
+    const lo = data.min[ch], hi = data.max[ch], xs = data.x;
+    ctx.fillStyle = "#000";
+    ctx.beginPath();
+    for (let i = 0; i < lo.length; i++) {
+      const x0 = toX(xs[i]), x1 = i + 1 < xs.length ? toX(xs[i + 1]) : x0 + 1;
+      const y0 = yOf(hi[i]), y1 = yOf(lo[i]);
+      ctx.rect(x0, y0, Math.max(x1 - x0, 1 / DPR()), Math.max(y1 - y0, 1 / DPR()));
+    }
+    ctx.fill();
+  } else {
+    const s = data.channels[ch], s0 = data.start;
+    const pxPer = toX(s0 + 1) - toX(s0);
+    ctx.strokeStyle = "#000"; ctx.lineWidth = pxPer > 6 ? 1.2 : 1;
+    ctx.beginPath();
+    // zero-order hold: each sample holds its value until the next one
+    for (let i = 0; i < s.length; i++) {
+      const x = toX(s0 + i), y = yOf(s[i]);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      ctx.lineTo(toX(s0 + i + 1), y);
+    }
+    ctx.stroke();
+    if (pxPer > 6) {
+      ctx.fillStyle = "#000";
+      const r = Math.min(3, pxPer / 5);
+      for (let i = 0; i < s.length; i++) {
+        ctx.beginPath(); ctx.arc(toX(s0 + i), yOf(s[i]), r, 0, 2 * Math.PI); ctx.fill();
+      }
+    }
+  }
+}
+
+function drawWave() {
+  const [ctx, W, H] = setupCanvas($("wave"));
+  ctx.clearRect(0, 0, W, H);
+  if (!file) return;
+  const nch = file.channels, lane = H / nch;
+  // selection
+  if (sel) {
+    const a = s2x(sel[0]), b = s2x(sel[1]);
+    ctx.fillStyle = "rgba(0,0,0,0.09)"; ctx.fillRect(a, 0, b - a, H);
+  }
+  for (let c = 0; c < nch; c++) {
+    const top = c * lane;
+    ctx.fillStyle = "rgba(0,0,0,0.18)"; ctx.fillRect(0, top + lane / 2, W, 1 / DPR());   // zero line
+    if (c > 0) { ctx.fillStyle = "#000"; ctx.fillRect(0, top, W, 1 / DPR()); }
+    if (wave) drawSignal(ctx, wave, W, top, lane, c, s2x);
+    if (nch > 1) { ctx.fillStyle = "#888"; ctx.font = "10px Menlo, monospace"; ctx.fillText("ch " + (c + 1), 6, top + 13); }
+  }
+  if (sel) {
+    ctx.fillStyle = "#000";
+    for (const s of sel) { const x = s2x(s); if (x >= -1 && x <= W + 1) ctx.fillRect(Math.round(x) - 0.5, 0, 1, H); }
+  }
+  if (playhead != null) { ctx.fillStyle = "#000"; ctx.fillRect(Math.round(s2x(playhead)) - 1, 0, 2, H); }
+  if (hoverX != null && !drag) { ctx.fillStyle = "rgba(0,0,0,0.35)"; ctx.fillRect(Math.round(hoverX), 0, 1 / DPR(), H); }
+  drawAxis(); drawOver();
+}
+
+function niceStep(raw) {
+  const p = Math.pow(10, Math.floor(Math.log10(raw))), m = raw / p;
+  return (m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10) * p;
+}
+
+function drawAxis() {
+  const [ctx, W, H] = setupCanvas($("axis"));
+  ctx.clearRect(0, 0, W, H);
+  if (!file) return;
+  const spp = (view[1] - view[0]) / W;
+  ctx.fillStyle = "#000"; ctx.font = "10px Menlo, monospace"; ctx.textBaseline = "top";
+  if (spp < 0.25) {
+    // very close zoom: ticks in samples
+    const step = niceStep(80 * spp);
+    for (let s = Math.ceil(view[0] / step) * step; s <= view[1]; s += step) {
+      const x = s2x(s); ctx.fillRect(Math.round(x), 0, 1, 4); if (x < W - 110) ctx.fillText(String(Math.round(s)), x + 3, 6);
+    }
+    ctx.fillStyle = "#888"; ctx.fillText("samples", W - 52, 6);
+  } else {
+    const tps = 1 / file.sr, span = (view[1] - view[0]) * tps;
+    const step = niceStep(span / W * 90);
+    const dec = Math.max(0, -Math.floor(Math.log10(step)));
+    for (let t = Math.ceil(view[0] * tps / step) * step; t <= view[1] * tps; t += step) {
+      const x = s2x(t * file.sr); ctx.fillRect(Math.round(x), 0, 1, 4); if (x < W - 70) ctx.fillText(t.toFixed(dec), x + 3, 6);
+    }
+    ctx.fillStyle = "#888"; ctx.fillText("s", W - 10, 6);
+  }
+}
+
+function drawOver() {
+  const [ctx, W, H] = setupCanvas($("over"));
+  ctx.clearRect(0, 0, W, H);
+  if (!file) return;
+  const toX = s => s / file.frames * W;
+  if (overData) {
+    ctx.save(); ctx.globalAlpha = 0.55;
+    // all channels overlaid, thin
+    for (let c = 0; c < file.channels; c++) drawSignal(ctx, overData, W, 2, H - 4, c, toX);
+    ctx.restore();
+  }
+  if (sel) { ctx.fillStyle = "rgba(0,0,0,0.12)"; ctx.fillRect(toX(sel[0]), 0, Math.max(1, toX(sel[1]) - toX(sel[0])), H); }
+  // visible window
+  const a = toX(view[0]), b = toX(view[1]);
+  if (b - a < W - 1) {
+    ctx.fillStyle = "rgba(255,255,255,0.6)"; ctx.fillRect(0, 0, a, H); ctx.fillRect(b, 0, W - b, H);
+    ctx.strokeStyle = "#000"; ctx.lineWidth = 1; ctx.strokeRect(a + 0.5, 0.5, Math.max(1, b - a - 1), H - 1);
+  }
+  if (playhead != null) { ctx.fillStyle = "#000"; ctx.fillRect(toX(playhead), 0, 1, H); }
+}
+
+function resize() {
+  if (!file) return;
+  drawWave(); requestWave();
+  if (overData && Math.abs(overData.min ? overData.min[0].length : 0) < $("over").clientWidth * DPR() * 0.5) fetchOverview();
+}
+
+// ============================================================================
+// view: zoom / pan
+// ============================================================================
+const MIN_SPAN = 16;     // samples on screen at the closest zoom
+
+function setView(v0, v1) {
+  let span = Math.max(MIN_SPAN, Math.min(file.frames, v1 - v0));
+  v0 = Math.max(0, Math.min(v0, file.frames - span));
+  view = [v0, v0 + span];
+  drawWave(); requestWave();
+}
+
+function zoomAt(x, factor) {
+  const s = x2s(x), span = (view[1] - view[0]) * factor;
+  const frac = x / $("wave").clientWidth;
+  setView(s - frac * span, s - frac * span + span);
+}
+
+$("wave").addEventListener("wheel", e => {
+  if (!file) return;
+  e.preventDefault();
+  const W = $("wave").clientWidth, span = view[1] - view[0];
+  const dx = e.shiftKey ? e.deltaY : e.deltaX, dy = e.shiftKey ? 0 : e.deltaY;
+  if (Math.abs(dx) > Math.abs(dy)) {
+    setView(view[0] + dx / W * span, view[1] + dx / W * span);
+  } else {
+    const k = e.ctrlKey ? 0.01 : 0.0025;     // ctrlKey = trackpad pinch
+    zoomAt(e.offsetX, Math.exp(dy * k));
+  }
+}, { passive: false });
+
+// overview strip: click / drag moves the visible window
+let overDrag = false;
+function overMove(e) {
+  const r = $("over").getBoundingClientRect();
+  const s = (e.clientX - r.left) / r.width * file.frames, span = view[1] - view[0];
+  setView(s - span / 2, s + span / 2);
+}
+$("over").addEventListener("mousedown", e => { if (!file) return; overDrag = true; overMove(e); });
+
+// ============================================================================
+// selection
+// ============================================================================
+let drag = null;   // {x0: css px, s0: anchor sample, moved}
+const EDGE_PX = 5;
+
+$("wave").addEventListener("mousedown", e => {
+  if (!file || e.button !== 0) return;
+  const x = e.offsetX;
+  // grabbing an edge = a new drag anchored at the other edge
+  if (sel && Math.abs(s2x(sel[0]) - x) <= EDGE_PX) drag = { x0: x, s0: sel[1], moved: true };
+  else if (sel && Math.abs(s2x(sel[1]) - x) <= EDGE_PX) drag = { x0: x, s0: sel[0], moved: true };
+  else drag = { x0: x, s0: snap(x2s(x)), moved: false };
+});
+
+function snap(s) { return Math.max(0, Math.min(file.frames, Math.round(s))); }
+
+window.addEventListener("mousemove", e => {
+  if (overDrag) return overMove(e);
+  if (!file) return;
+  const r = $("wave").getBoundingClientRect();
+  const x = e.clientX - r.left;
+  if (drag) {
+    const s = snap(x2s(Math.max(0, Math.min(r.width, x))));
+    if (!drag.moved && Math.abs(x - drag.x0) < 3) return;
+    drag.moved = true;
+    sel = s >= drag.s0 ? [drag.s0, s] : [s, drag.s0];
+    if (sel[1] - sel[0] < 1) sel = [sel[0], sel[0] + 1];
+    // auto-scroll while dragging past the edges
+    if (x < 0) setView(view[0] - (view[1] - view[0]) * 0.02, view[1] - (view[1] - view[0]) * 0.02);
+    else if (x > r.width) setView(view[0] + (view[1] - view[0]) * 0.02, view[1] + (view[1] - view[0]) * 0.02);
+    updateSel(); drawWave();
+    return;
+  }
+  const inside = x >= 0 && x <= r.width && e.clientY >= r.top && e.clientY <= r.bottom;
+  hoverX = inside ? x : null;
+  $("wave").style.cursor = inside && sel && (Math.abs(s2x(sel[0]) - x) <= EDGE_PX || Math.abs(s2x(sel[1]) - x) <= EDGE_PX)
+    ? "ew-resize" : "text";
+  updateHover(); drawWave();
+});
+
+window.addEventListener("mouseup", () => {
+  overDrag = false;
+  if (!drag) return;
+  if (!drag.moved) { sel = null; }   // a click clears the selection
+  drag = null;
+  updateSel(); drawWave();
+});
+
+$("wave").addEventListener("mouseleave", () => { hoverX = null; updateHover(); drawWave(); });
+$("wave").addEventListener("dblclick", () => { if (file) { sel = [0, file.frames]; updateSel(); drawWave(); } });
+
+function updateHover() {
+  const h = $("hover");
+  if (hoverX == null || !file) { h.textContent = ""; return; }
+  const s = x2s(hoverX);
+  let txt = `${fmtT(s / file.sr)} s   sample ${Math.floor(s).toLocaleString("en")}`;
+  if (wave && wave.mode === "samples") {
+    const i = Math.floor(s) - wave.start;
+    if (i >= 0 && i < wave.channels[0].length)
+      txt += "   " + wave.channels.map(c => (c[i] >= 0 ? " " : "") + c[i].toFixed(6)).join("  ");
+  }
+  h.textContent = txt;
+}
+
+function updateSel() {
+  const el = $("selread");
+  if (!file) { el.textContent = ""; return; }
+  if (!sel) {
+    el.innerHTML = '<span class="dim">no selection: analyses run on the whole file</span>';
+  } else {
+    const n = sel[1] - sel[0];
+    el.textContent = `selection  ${fmtT(sel[0] / file.sr)} – ${fmtT(sel[1] / file.sr)} s   ` +
+      `(${fmtT(n / file.sr)} s · ${n.toLocaleString("en")} samples · ${Math.round(sel[0]).toLocaleString("en")}–${(Math.round(sel[1]) - 1).toLocaleString("en")})`;
+  }
+  updateRunButton();
+}
+
+function fmtT(t) { return t.toFixed(t < 10 ? 6 : 4); }
+
+// ============================================================================
+// playback (only on an explicit command)
+// ============================================================================
+let actx = null, audioBuf = null, audioFor = null, src = null, playT0 = 0, playS0 = 0, playS1 = 0, raf = null;
+
+async function ensureAudio() {
+  if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioBuf && audioFor === file.name + file.frames) return true;
+  setStatus("Decoding audio for playback …");
+  const bytes = await (await fetch("/api/audio")).arrayBuffer();
+  try {
+    audioBuf = await actx.decodeAudioData(bytes);
+    audioFor = file.name + file.frames;
+    setStatus("");
+    return true;
+  } catch (e) {
+    setStatus("This format cannot be played here (the analyses still work).", true);
+    return false;
+  }
+}
+
+async function togglePlay() {
+  if (MUTE || !file) return;
+  if (src) return stopAudio();
+  if (!(await ensureAudio())) return;
+  if (actx.state === "suspended") await actx.resume();
+  const s0 = sel ? sel[0] : (playhead != null ? playhead : 0);
+  const s1 = sel ? sel[1] : file.frames;
+  src = actx.createBufferSource(); src.buffer = audioBuf; src.connect(actx.destination);
+  const t0 = s0 / file.sr, dur = (s1 - s0) / file.sr;
+  src.start(0, t0, dur);
+  playT0 = actx.currentTime; playS0 = s0; playS1 = s1;
+  src.onended = () => { if (src) stopAudio(); };
+  $("play").textContent = "■ stop";
+  const tick = () => {
+    if (!src) return;
+    playhead = playS0 + (actx.currentTime - playT0) * file.sr;
+    // keep the playhead in view
+    if (playhead > view[1] || playhead < view[0]) { const sp = view[1] - view[0]; setView(playhead - sp * 0.05, playhead + sp * 0.95); }
+    else drawWave();
+    raf = requestAnimationFrame(tick);
+  };
+  tick();
+}
+
+function stopAudio() {
+  if (src) { const s = src; src = null; try { s.stop(); } catch (e) {} }
+  if (raf) cancelAnimationFrame(raf); raf = null;
+  playhead = null;
+  if (!MUTE) $("play").textContent = "▶ play";
+  if (file) drawWave();
+}
+
+// ============================================================================
+// buttons, keys, drag and drop
+// ============================================================================
+$("play").onclick = togglePlay;
+$("zsel").onclick = () => { if (file && sel) { const m = (sel[1] - sel[0]) * 0.04; setView(sel[0] - m, sel[1] + m); } };
+$("zall").onclick = () => { if (file) setView(0, file.frames); };
+$("clear").onclick = () => { sel = null; updateSel(); if (file) drawWave(); };
+$("run").onclick = run;
+$("drop").onclick = chooseFile;
+$("file").onchange = e => uploadFile(e.target.files[0]);
+
+window.addEventListener("keydown", e => {
+  if (e.target.tagName === "INPUT" || e.metaKey || e.ctrlKey) return;
+  if (e.code === "Space") { e.preventDefault(); togglePlay(); }
+  else if (e.key === "Escape") $("clear").onclick();
+  else if (e.key === "z" || e.key === "Z") $("zsel").onclick();
+  else if (e.key === "f" || e.key === "F") $("zall").onclick();
+  else if ((e.key === "+" || e.key === "=") && file) zoomAt($("wave").clientWidth / 2, 0.5);
+  else if (e.key === "-" && file) zoomAt($("wave").clientWidth / 2, 2);
+});
+
+let dragDepth = 0;
+window.addEventListener("dragenter", e => { e.preventDefault(); dragDepth++; document.body.classList.add("over"); });
+window.addEventListener("dragleave", e => { e.preventDefault(); if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove("over"); } });
+window.addEventListener("dragover", e => e.preventDefault());
+window.addEventListener("drop", e => {
+  e.preventDefault(); dragDepth = 0; document.body.classList.remove("over");
+  const f = e.dataTransfer && e.dataTransfer.files[0];
+  if (f) uploadFile(f);
+});
+
+let resizeTimer = null;
+window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(resize, 60); if (file) drawWave(); });
+// browser mode: tell the server the page is gone (it stops a few seconds later)
+window.addEventListener("pagehide", () => { if (!window.pywebview) navigator.sendBeacon("/api/bye"); });
+
+loadAnalyses();
+// a file given on the command line (or loaded before a page reload)
+fetch("/api/current").then(r => r.json()).then(info => {
+  if (info) { document.body.classList.add("has-file"); loaded(info); }
+}).catch(() => {});
+</script></body></html>

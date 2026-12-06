@@ -1,59 +1,65 @@
 #!/usr/bin/env python3
 
-import sys
+from mirlab.audio import load_mono
 import numpy as np
 import librosa
-import matplotlib.pyplot as plt
 
-def plot_spectrogram(filename, n_fft=2048, hop_length=512):
-    y, sr = librosa.load(filename, sr=None)
+NAME = "Spectrogram"
+CATEGORY = "Spectral"
+PARAMS = [("hop_length", 512), ("n_fft", 2048), ("channel", 0)]
 
-    # Calcolo spettrogramma
+# columns above this are max-pooled for display (keeps the HTML light)
+MAX_COLUMNS = 3000
+
+
+def compute(filename, n_fft=2048, hop_length=512, channel=0):
+    y, sr = load_mono(filename, channel)
+
     S = np.abs(librosa.stft(y, n_fft=n_fft, hop_length=hop_length))
     S_db = 20 * np.log10(S + 1e-12)
-    S_db -= np.max(S_db)  # normalizza a 0 dB
+    S_db -= np.max(S_db)  # normalise to 0 dB
 
-    # Parametri per la visualizzazione
     times = librosa.frames_to_time(np.arange(S.shape[1]), sr=sr, hop_length=hop_length)
-    freqs = np.linspace(0, sr/2, S.shape[0])
+    freqs = np.linspace(0, sr / 2, S.shape[0])
+    return S_db, times, freqs, sr, len(y)
 
-    fig, ax = plt.subplots(figsize=(12, 6))
 
-    img = ax.imshow(
-        S_db,
-        origin="lower",
-        aspect="auto",
-        cmap="gray_r",      # bianco basso livello, nero alto livello
-        extent=[times[0], times[-1], freqs[0], freqs[-1]],
-        interpolation="nearest",
-        vmin=-80, vmax=0    # dinamica in dB
-    )
+def pool_columns(S_db, max_columns=MAX_COLUMNS):
+    """Max-pool the time axis down to max_columns (loud events survive)."""
+    n = S_db.shape[1]
+    if n <= max_columns:
+        return S_db, 1
+    block = int(np.ceil(n / max_columns))
+    m = n // block
+    pooled = S_db[:, :m * block].reshape(S_db.shape[0], m, block).max(axis=2)
+    return pooled, block
 
-    ax.set_xlabel("Time (s)", color='black')
-    ax.set_ylabel("Frequency (Hz)", color='black')
-    ax.set_title("Minimal Spectrogram (Black Harmonics)", color='black')
-    ax.set_facecolor('white')
-    ax.tick_params(colors='black')
-    ax.spines['top'].set_visible(False)
-    ax.spines['right'].set_visible(False)
-    ax.grid(False)
-
-    fig.patch.set_facecolor('white')
-    plt.tight_layout()
-    plt.show()
 
 if __name__ == "__main__":
-    if len(sys.argv) < 2:
-        print("Usage: python3 -m mirlab.analysis.spectrogram <audio_file> [hop_length]")
-        sys.exit(1)
-    filename = sys.argv[1]
+    from bokeh.layouts import column
+    from bokeh.models import LinearColorMapper, ColorBar
+    from bokeh.palettes import Greys256
+    from mirlab import webplot
 
-    # Opzionale: lettura hop_length da argomento riga di comando
-    hop_length = 512
-    if len(sys.argv) > 2:
-        try:
-            hop_length = int(sys.argv[2])
-        except ValueError:
-            print("Attenzione: hop_length deve essere un intero, uso valore di default 512.")
+    filename, (hop_length, n_fft, channel) = webplot.parse_args(
+        "Usage: python3 -m mirlab.analysis.spectrogram <audio_file> [hop_length] [n_fft] [channel] (0 = mix of all channels)", PARAMS)
+    S_db, times, freqs, sr, n = compute(filename, n_fft=n_fft, hop_length=hop_length, channel=channel)
+    img, block = pool_columns(S_db)
+    t0 = webplot.offset_seconds(sr)
+    t_end = t0 + (times[-1] if len(times) > 1 else n / sr)
+    t_end = max(t_end, t0 + 1 / sr)
 
-    plot_spectrogram(filename, hop_length=hop_length)
+    title = webplot.title_for(NAME, filename, sr, n)
+    title = webplot.with_channel(title, filename, channel)
+    # gray_r: white = quiet, black = loud
+    mapper = LinearColorMapper(palette=list(reversed(Greys256)), low=-80, high=0)
+    p = webplot.new_figure(height=480, x_range=(t0, t_end), y_range=(0, sr / 2),
+                           x_axis_label="Time (s)", y_axis_label="Frequency (Hz)")
+    p.image(image=[img.astype(np.float32)], x=t0, y=0, dw=t_end - t0, dh=sr / 2, color_mapper=mapper)
+    bar = ColorBar(color_mapper=mapper, width=10, title="dB", title_text_font_style="normal",
+                   major_label_text_font=webplot.FONT, title_text_font=webplot.FONT)
+    p.add_layout(bar, "right")
+    msg = f"n_fft {n_fft}, hop {hop_length} samples, range -80..0 dB."
+    if block > 1:
+        msg += f" Display: every {block} frames max-pooled into one column."
+    webplot.show(column(webplot.heading(title), p, webplot.note(msg)), title=title)

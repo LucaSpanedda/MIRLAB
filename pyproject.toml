@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mirlab"
+version = "2.0.0"
+description = "Audio analysis: drop a file, select a chunk, run the analyses on it"
+readme = "README.md"
+license = { text = "GPL-3.0-or-later" }
+authors = [{ name = "Luca Spanedda" }]
+requires-python = ">=3.9"
+dependencies = ["bokeh", "librosa", "numpy", "scipy", "soundfile", "pywebview"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: OS Independent",
+    "Topic :: Multimedia :: Sound/Audio :: Analysis",
+]
+
+[project.urls]
+Homepage = "https://github.com/LucaSpanedda/MIRLAB"
+
+[project.scripts]
+mirlab = "mirlab.app:main"
+
+[tool.setuptools]
+packages = ["mirlab", "mirlab.analysis"]
+
+[tool.setuptools.package-data]
+mirlab = ["ui/*"]

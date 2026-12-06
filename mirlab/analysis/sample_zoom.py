@@ -1,99 +1,59 @@
 #!/usr/bin/env python3
 
-import sys
 import numpy as np
 import librosa
-import matplotlib.pyplot as plt
 
-# ==============================================================================
-# MAIN FUNCTION
-# ==============================================================================
+NAME = "Sample Zoom (scope)"
+CATEGORY = "Time Domain"
+# first/last sample counted from the start of the selection (or file), inclusive;
+# last_sample 0 = up to the end (at most MAX_SAMPLES samples are shown in detail)
+PARAMS = [("first_sample", 0), ("last_sample", 0)]
 
-# view raw samples from `start` to `end` INCLUSIVE as a zero-order-hold
-# staircase (each sample holds its real value until the next one — no
-# interpolation between them, matching what a DAC actually does), with dot
-# markers at the real sample points. Good for spotting single-sample
-# clicks/discontinuities that a full-file waveform view hides.
-def plot_sample_zoom(filename, start=0, end=200, unit="samples"):
+MAX_SAMPLES = 20000
+
+
+def compute(filename, start=0, end=0):
     y, sr = librosa.load(filename, sr=None, mono=False)
     if y.ndim == 1:
         y = y[np.newaxis, :]
+    total = y.shape[1]
+    start_idx = max(0, min(int(start), total - 1))
+    end_idx = total - 1 if end <= 0 else int(end)
+    end_idx = max(start_idx, min(end_idx, total - 1, start_idx + MAX_SAMPLES - 1))  # inclusive
+    return y, sr, start_idx, end_idx
 
-    num_channels, total_samples = y.shape
-
-    if unit == "seconds":
-        start_idx = int(round(start * sr))
-        end_idx = int(round(end * sr))
-    else:
-        start_idx = int(round(start))
-        end_idx = int(round(end))
-
-    start_idx = max(0, min(start_idx, total_samples - 1))
-    end_idx = max(start_idx, min(end_idx, total_samples - 1))  # inclusive
-
-    all_indices = np.arange(total_samples)
-    zoom_indices = np.arange(start_idx, end_idx + 1)
-
-    fig, axes = plt.subplots(num_channels, 1, figsize=(10, 2.5 * num_channels), sharex=True, facecolor='white')
-    if num_channels == 1:
-        axes = [axes]
-
-    for i, ax in enumerate(axes):
-        ax.axhline(0, color='black', linewidth=0.5, alpha=0.3)
-        # full-file context (thin step line): pan/zoom out with the toolbar to reach it
-        ax.step(all_indices, y[i], where='post', color='black', linewidth=0.5)
-        # requested window: held (staircase) value per sample, with real-value markers
-        ax.step(zoom_indices, y[i, start_idx:end_idx + 1], where='post', color='black', linewidth=1)
-        ax.scatter(zoom_indices, y[i, start_idx:end_idx + 1], color='black', s=14, zorder=3)
-        ax.set_xlim(start_idx, end_idx)
-        ax.set_facecolor('white')
-        ax.spines['top'].set_visible(False)
-        ax.spines['right'].set_visible(False)
-        ax.spines['left'].set_color('black')
-        ax.spines['bottom'].set_color('black')
-        ax.tick_params(colors='black')
-
-    axes[-1].set_xlabel("Sample index", color='black')
-    fig.suptitle(f"Samples {start_idx}–{end_idx} of {total_samples} (inclusive) "
-                 f"— use the toolbar to pan/zoom for more", color='black')
-    fig.patch.set_facecolor('white')
-    plt.tight_layout()
-    plt.show()
-
-
-# ==============================================================================
-# COMMAND-LINE ENTRY POINT
-# ==============================================================================
 
 if __name__ == "__main__":
-    if len(sys.argv) < 2:
-        print("Usage: python3 -m mirlab.analysis.sample_zoom <audio_file> [first_sample] [last_sample] [seconds|samples]")
-        sys.exit(1)
-    filename = sys.argv[1]
+    from bokeh.layouts import column, gridplot
+    from bokeh.models import Span
+    from mirlab import webplot
 
-    start = 0.0
-    if len(sys.argv) > 2:
-        try:
-            start = float(sys.argv[2])
-        except ValueError:
-            print("Error: first_sample should be a number")
-            sys.exit(1)
+    filename, (first, last) = webplot.parse_args(
+        "Usage: python3 -m mirlab.analysis.sample_zoom <audio_file> [first_sample] [last_sample]", PARAMS)
+    y, sr, s0, s1 = compute(filename, first, last)
+    num_channels, total = y.shape
+    off = webplot.offset_samples()
 
-    end = None
-    if len(sys.argv) > 3:
-        try:
-            end = float(sys.argv[3])
-        except ValueError:
-            print("Error: last_sample should be a number")
-            sys.exit(1)
-    if end is None:
-        end = start + 200
-
-    unit = "samples"
-    if len(sys.argv) > 4:
-        unit = sys.argv[4].lower()
-        if unit not in ("seconds", "samples"):
-            print("Error: unit must be 'seconds' or 'samples'")
-            sys.exit(1)
-
-    plot_sample_zoom(filename, start, end, unit)
+    title = webplot.title_for(NAME, filename, sr, total)
+    plots = []
+    for i in range(num_channels):
+        kw = {"x_range": plots[0].x_range} if plots else {"x_range": (s0 + off - 0.5, s1 + off + 0.5)}
+        p = webplot.new_figure(height=max(200, 480 // num_channels),
+                               y_axis_label=f"ch {i + 1}" if num_channels > 1 else "Amplitude", **kw)
+        p.add_layout(Span(location=0, dimension="width", line_color="black", line_alpha=0.3, line_width=0.5))
+        # context: the rest of the signal, as a thin envelope (pan/zoom out to reach it)
+        idx, vals = webplot.minmax_envelope(y[i])
+        p.line(idx + off, vals, line_color="black", line_width=0.4, line_alpha=0.5)
+        # requested range: zero-order hold (each sample holds its value until
+        # the next one, as a DAC does) with markers at the real sample points
+        n = np.arange(s0, s1 + 1)
+        p.step(n + off, y[i, s0:s1 + 1], mode="after", line_color="black", line_width=1)
+        p.scatter(n + off, y[i, s0:s1 + 1], size=4, color="black")
+        plots.append(p)
+    plots[-1].xaxis.axis_label = "Sample index (in the file)"
+    grid = gridplot([[p] for p in plots], merge_tools=True, toolbar_location="above")
+    note = (f"Samples {s0 + off}–{s1 + off} (inclusive, {s1 - s0 + 1} samples) "
+            f"as a zero-order hold with sample markers.")
+    if last <= 0 and total - s0 > MAX_SAMPLES:
+        note += f" Detail limited to {MAX_SAMPLES} samples: select a shorter chunk or set last_sample."
+    webplot.show(column(webplot.heading(title), grid, webplot.note(note)), title=title)

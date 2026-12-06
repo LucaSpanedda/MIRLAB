@@ -1,26 +1,34 @@
 # MIRLAB
 
-**Mirlab** is a minimal, terminal-based audio analysis toolkit for inspecting
-audio files (WAV, MP3, FLAC, ...).
+**MIRLAB** is a minimal audio analysis toolkit for inspecting audio files
+(WAV, AIFF, FLAC, Ogg, MP3, ...). It runs as a small desktop app: drop a
+file, look at its waveform and file information, select a chunk with the
+mouse and run any analysis on it. Each plot opens in its own window.
 
----
-
-## What It Does
-
-- Scans this folder for audio files (or lets you type a custom path) and asks you to pick one
-- Shows a numbered terminal menu of all available analyses
-- Each analysis is a standalone Python module in `mirlab/analysis/`
-- The menu is **automatically populated** with all available analysis scripts — no GUI dependencies required
+Works on macOS, Linux and Windows. Black on white, nothing else.
 
 ---
 
 ## Requirements
 
-- Python **3.8+**
+- Python **3.9+**
 
 ```bash
 pip install -r requirements.txt
 ```
+
+or, to also get a `mirlab` command that works from any folder:
+
+```bash
+pip install -e .      # from the project root; -e keeps it linked to this folder,
+                      # so analyses added to mirlab/analysis/ are found
+mirlab                # same as python3 -m mirlab (same options)
+```
+
+`pywebview` gives the app its own window. Without it MIRLAB opens in the
+default browser instead. On Linux pywebview needs a GUI backend: either
+`pip install pywebview[qt]` or the GTK packages of your distribution
+(e.g. `sudo apt install python3-gi gir1.2-webkit2-4.1`).
 
 ---
 
@@ -29,52 +37,134 @@ pip install -r requirements.txt
 From the project root:
 
 ```bash
+python3 -m mirlab              # app window
+python3 -m mirlab --browser    # in the default browser
+python3 -m mirlab --mute       # playback disabled
+```
+
+(On Windows use `python` if `python3` is not found.)
+
+1. Drop an audio file on the window, or click to choose one.
+2. The waveform appears, with the file information listed below it.
+3. Drag on the waveform to select a chunk (drag its edges to adjust it).
+   With no selection, analyses run on the whole file.
+4. Click an analysis in the left column: it runs on the selection and the
+   plot opens in a new window. Edit the parameters and press **Run** to run
+   it again.
+
+| Action | |
+|---|---|
+| drag on the waveform | select a chunk |
+| drag an edge of the selection | adjust it |
+| click on the waveform / Esc | clear the selection |
+| double-click | select the whole file |
+| wheel, trackpad pinch, + / - | zoom (down to single samples) |
+| horizontal scroll, shift + wheel | move |
+| bottom strip | the whole file: click or drag to move the view |
+| Space | play / stop the selection |
+| Z / F | zoom to the selection / show the whole file |
+
+Closing the main window closes the plot windows and stops the server.
+In browser mode the server stops a few seconds after the page is closed.
+
+A file chosen with the file dialog is read in place (only read, never
+modified). A dropped file is copied to a temporary folder, deleted when the
+app closes. The server only listens on `127.0.0.1`.
+
+### macOS app
+
+```bash
+./macos/make_app.sh
+```
+
+builds `MIRLAB.app` in the project folder (it starts `python3 -m mirlab`
+from this folder, with `.venv/bin/python` if present). Move it wherever
+you like, e.g. the Dock.
+
+### Terminal menu
+
+```bash
 python3 main.py
 ```
 
-1. Pick an audio file from the list (or enter a custom path).
-2. Pick an analysis from the menu.
-3. A plot window opens (via matplotlib). Close it to return to the menu and pick another analysis, or exit.
+The text menu of MIRLAB 1: pick a file and an analysis, the plot opens in
+the browser.
 
 ---
 
-## Folder Structure
+## Analyses
+
+| Category | Analysis | Parameters |
+|---|---|---|
+| File Info | Audio Info: format, encoding, bit depth, sample rate, duration, peak / RMS / crest factor / DC offset / clipped samples per channel | |
+| Levels & Dynamics | RMS (dB) over time | `hop_ms` |
+| | Silence & Clipping Timeline: silent = every channel silent, clipped = any channel clipped | `hop_ms` (0 = auto), `silence_db`, `clip_threshold`, `channel` |
+| Spectral | FFT (linear), FFT (dB), FFT + LPC envelope (dB) | `frame_length` (0 = the whole selection), `lpc_order` |
+| | Spectrogram | `hop_length`, `n_fft` |
+| | Spectral Centroid & Spread | `hop_ms` |
+| | Spectral Centroid Recurrence Plot | `hop_ms` |
+| Time Domain | Waveform (scope) | `x_in_samples` (0 = seconds, 1 = samples) |
+| | Sample Zoom: zero-order hold with sample markers | `first_sample`, `last_sample` (from the selection start; 0 = to the end) |
+| | Zero-Crossing Rate (Hz) | `frame_duration` |
+| Dynamical Systems | Phase Portrait: Takens delay embedding of one channel, or channels as axes (x, y, z of a Faust system); τ chosen automatically (first minimum of the mutual information), dimension checked with false nearest neighbours; τ adjustable live, 2D / 3D | `tau` (0 = automatic) |
+| | Spectral Space: loudness / brightness / noisiness in 3D (after the *Machine Milieu* booklet, replaces the MIRLAB 1 Spectral Phase Space); every frame (texture) and the averaged path (form) in the same space; speed, recurrence, share of the space visited; fixed scale, comparable across files | `frame_ms`, `hop_ms`, `smooth_s` (-1 = auto, 0 = frames only), `gate_db` |
+| | Spectral Space PCA: same view on the three directions along which the selection varies most (18 descriptors), with what each axis is made of and how much of the variation the view holds | same |
+| Stereo | Stereo Correlation (L/R) | `hop_ms`, `frame_ms` |
+
+The time axes of every plot show the position in the original file, also
+when the analysis ran on a chunk.
+
+The analyses of one signal (FFTs, spectrogram, RMS, centroid, recurrence,
+ZCR) have a `channel` parameter: 0 = the mix of all channels (as in MIRLAB 1),
+1, 2, ... = that channel alone. A mix can hide what happens in one channel.
+
+FFTs of very long selections (over 2^20 samples, e.g. 22 s at 48 kHz) show
+the average spectrum of 2^18-sample windows (Welch) instead of one huge FFT.
+
+---
+
+## Adding an analysis
+
+Add a `.py` file to `mirlab/analysis/` (files starting with `_` are
+ignored). It appears in the app and in the terminal menu automatically.
+
+```python
+NAME = "My analysis"                         # label in the menus
+CATEGORY = "Spectral"                        # menu group
+PARAMS = [("frame_length", 2048), ("k", 0.5)]  # (name, default): int or float
+
+if __name__ == "__main__":
+    from mirlab import webplot
+    filename, (frame_length, k) = webplot.parse_args("Usage: ...", PARAMS)
+    ...                                      # compute, build a Bokeh layout
+    webplot.show(layout, title="My analysis")
+```
+
+It is run as `python3 -m mirlab.analysis.my_analysis <audio_file> [params...]`.
+The app passes a temporary file holding only the selected chunk (same sample
+rate and encoding as the original); `webplot.offset_seconds(sr)` gives the
+chunk's position in the original file. `webplot.new_figure()` gives a figure
+in the MIRLAB style. `NAME`, `CATEGORY` and `PARAMS` are read without
+importing the module, so they must be plain literals.
+
+---
+
+## Folder structure
 
 ```
-MIRLAB-main/
-│
-├── main.py                # Entry point — run this
+MIRLAB/
+├── main.py                 terminal menu
 ├── requirements.txt
-│
+├── macos/make_app.sh       builds MIRLAB.app
 └── mirlab/
-    └── analysis/                       # Drop your custom analysis scripts here
-        ├── audio_info.py               # File/stream stats: format, bit depth, levels, DC offset, clipping
-        ├── fft_linear.py               # Windowed FFT, linear magnitude, no LPC
-        ├── fft_db.py                   # Windowed FFT, dB magnitude, no LPC
-        ├── fft_lpc.py                  # Windowed FFT + LPC spectral envelope, dB
-        ├── rms.py                      # RMS level over time (dB)
-        ├── sample_zoom.py              # Raw-sample scope: zoom into N samples with per-sample markers, pan/zoom for more
-        ├── silence_clipping_timeline.py# Silent / clipped windows over time
-        ├── spectral_centroid.py        # Spectral centroid + spectral spread over time
-        ├── spectral_centroid_recurrence_plot.py  # Recurrence plot of the spectral centroid
-        ├── spectral_evolution_phase_space.py     # 3D centroid/bandwidth/RMS phase space
-        ├── spectrogram.py              # STFT spectrogram
-        ├── stereo_correlation.py       # L/R correlation over time (stereo files only)
-        ├── waveform.py                 # Full-file oscilloscope view (time or sample axis)
-        └── zcr.py                      # Estimated dominant frequency over time (Hz), from zero-crossings
+    ├── __main__.py         python3 -m mirlab
+    ├── app.py              window (pywebview) or browser, start / stop
+    ├── server.py           local server: file, waveform, chunks, runs
+    ├── registry.py         finds the analyses and their parameters
+    ├── webplot.py          plot style and output shared by the analyses
+    ├── ui/index.html       the app page
+    └── analysis/           one file per analysis
 ```
-
----
-
-## Adding New Analyses
-
-Add a new `.py` script to `mirlab/analysis/`. It must be runnable as:
-
-```bash
-python3 -m mirlab.analysis.your_script <audio_file> [optional args...]
-```
-
-Its name will appear automatically in the menu, formatted in a readable way.
 
 ---
 

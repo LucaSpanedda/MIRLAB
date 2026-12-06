@@ -1,99 +1,83 @@
 #!/usr/bin/env python3
 
-import sys
 import numpy as np
 import librosa
-import matplotlib.pyplot as plt
 
-# target window count when hop_ms is left on auto (None): short files get a
-# fine hop, long files get a coarse one, instead of a fixed hop_ms producing
-# only a handful of (nearly unreadable) windows on a short file
+NAME = "Silence & Clipping Timeline"
+CATEGORY = "Levels & Dynamics"
+# hop_ms 0 = auto (scaled to the duration, about TARGET_WINDOWS windows)
+# channel 0 = every channel: silent = all channels silent, clipped = any
+# channel clipped (a mix would hide a clipped channel); k = channel k only
+PARAMS = [("hop_ms", 0.0), ("silence_db", -60.0), ("clip_threshold", 0.99), ("channel", 0)]
+
+# target window count when hop_ms is left on auto: short files get a
+# fine hop, long files get a coarse one
 TARGET_WINDOWS = 200
 
-# ==============================================================================
-# MAIN FUNCTION
-# ==============================================================================
 
 # flags, per window, whether the block is digital silence or contains a
-# clipped sample, and shows both as a black/white raster over time
-def plot_silence_clipping_timeline(filename, hop_ms=None, silence_db=-60.0, clip_threshold=0.99):
-    y, sr = librosa.load(filename, sr=None, mono=True)
-    duration = len(y) / sr
+# clipped sample
+def compute(filename, hop_ms=None, silence_db=-60.0, clip_threshold=0.99, channel=0):
+    y, sr = librosa.load(filename, sr=None, mono=False)
+    y = np.atleast_2d(y)                     # (channels, samples)
+    if channel > 0:
+        if channel > y.shape[0]:
+            raise ValueError(f"channel {channel}: the file has {y.shape[0]} channel(s)")
+        y = y[channel - 1:channel]
+    duration = y.shape[1] / sr
 
-    if hop_ms is None:
+    if not hop_ms:
         hop_ms = max(5.0, min(200.0, (duration * 1000) / TARGET_WINDOWS))
     hop_length = max(1, int(sr * hop_ms / 1000))
 
-    n_frames = max(1, len(y) // hop_length)
+    n_frames = max(1, y.shape[1] // hop_length)
     silent = np.zeros(n_frames, dtype=bool)
     clipped = np.zeros(n_frames, dtype=bool)
 
     for i in range(n_frames):
-        seg = y[i * hop_length:(i + 1) * hop_length]
-        rms = np.sqrt(np.mean(np.square(seg, dtype=np.float64)))
-        db = 20 * np.log10(rms) if rms > 0 else -np.inf
+        seg = y[:, i * hop_length:(i + 1) * hop_length]
+        rms = np.sqrt(np.mean(np.square(seg, dtype=np.float64), axis=1))   # per channel
+        loudest = rms.max()
+        db = 20 * np.log10(loudest) if loudest > 0 else -np.inf
         silent[i] = db < silence_db
         clipped[i] = np.any(np.abs(seg) >= clip_threshold)
 
-    print(f"Window size: {hop_ms:.1f} ms -> {n_frames} windows over {duration:.2f} s")
-    print(f"Silent windows:  {silent.sum()}/{n_frames} ({100 * silent.mean():.1f}%)  "
-          f"[threshold: below {silence_db:.0f} dBFS]")
-    print(f"Clipped windows: {clipped.sum()}/{n_frames} ({100 * clipped.mean():.1f}%)  "
-          f"[threshold: |sample| >= {clip_threshold}]")
-
     edges = np.arange(n_frames + 1) * hop_length / sr
-    raster = np.vstack([silent, clipped]).astype(float)
+    return edges, silent, clipped, hop_ms, duration, sr, y.shape[1]
 
-    fig, ax = plt.subplots(figsize=(12, 2.2), facecolor='white')
-    # pcolormesh (not imshow) so each window gets a visible bordered cell,
-    # even when there are only a handful of them
-    ax.pcolormesh(edges, [0, 1, 2], raster, cmap='binary', vmin=0, vmax=1,
-                  edgecolors='0.85', linewidth=0.4)
-    ax.set_yticks([0.5, 1.5])
-    ax.set_yticklabels(["Silent", "Clipped"], color='black')
-    ax.set_xlabel("Time (s)", color='black')
-    ax.tick_params(colors='black')
-    for spine in ax.spines.values():
-        spine.set_color('black')
-
-    fig.patch.set_facecolor('white')
-    plt.tight_layout()
-    plt.show()
-
-
-# ==============================================================================
-# COMMAND-LINE ENTRY POINT
-# ==============================================================================
 
 if __name__ == "__main__":
-    if len(sys.argv) < 2:
-        print("Usage: python3 -m mirlab.analysis.silence_clipping_timeline <audio_file> [hop_ms] [silence_db] [clip_threshold]")
-        print("  hop_ms defaults to auto (scaled to the file's duration) if omitted.")
-        sys.exit(1)
-    filename = sys.argv[1]
+    from bokeh.layouts import column
+    from bokeh.models import FixedTicker
+    from mirlab import audio, webplot
 
-    hop_ms = None
-    if len(sys.argv) > 2:
-        try:
-            hop_ms = float(sys.argv[2])
-        except ValueError:
-            print("Error: hop_ms should be a number")
-            sys.exit(1)
+    filename, (hop_ms, silence_db, clip_threshold, channel) = webplot.parse_args(
+        "Usage: python3 -m mirlab.analysis.silence_clipping_timeline <audio_file> "
+        "[hop_ms] [silence_db] [clip_threshold] [channel] (0 = every channel)", PARAMS)
+    try:
+        edges, silent, clipped, hop_ms, duration, sr, n = compute(
+            filename, hop_ms, silence_db, clip_threshold, channel)
+    except ValueError as e:
+        webplot.fail(f"Error: {e}")
+    edges = edges + webplot.offset_seconds(sr)
+    n_frames = len(silent)
 
-    silence_db = -60.0
-    if len(sys.argv) > 3:
-        try:
-            silence_db = float(sys.argv[3])
-        except ValueError:
-            print("Error: silence_db should be a number")
-            sys.exit(1)
-
-    clip_threshold = 0.99
-    if len(sys.argv) > 4:
-        try:
-            clip_threshold = float(sys.argv[4])
-        except ValueError:
-            print("Error: clip_threshold should be a number")
-            sys.exit(1)
-
-    plot_silence_clipping_timeline(filename, hop_ms, silence_db, clip_threshold)
+    title = webplot.title_for(NAME, filename, sr, n)
+    label = audio.channel_label(filename, channel)
+    if label:
+        title += " — " + (label if channel > 0 else label.replace("mix of", "every channel of"))
+    p = webplot.new_figure(height=200, y_range=(0, 2), x_axis_label="Time (s)",
+                           tools="pan,xwheel_zoom,box_zoom,reset,save")
+    for row, flags in ((0, silent), (1, clipped)):
+        colors = np.where(flags, "black", "white")
+        # bordered cells, visible even when there are only a handful of windows
+        p.quad(left=edges[:-1], right=edges[1:], bottom=row, top=row + 1,
+               fill_color=list(colors), line_color="#d9d9d9", line_width=0.4)
+    p.yaxis.ticker = FixedTicker(ticks=[0.5, 1.5])
+    p.yaxis.major_label_overrides = {0.5: "Silent", 1.5: "Clipped"}
+    stats = (f"Window size: {hop_ms:.1f} ms -> {n_frames} windows over {duration:.2f} s.  "
+             f"Silent windows: {silent.sum()}/{n_frames} ({100 * silent.mean():.1f}%) "
+             f"[below {silence_db:.0f} dBFS" + (" in every channel" if channel <= 0 else "") + "].  "
+             f"Clipped windows: {clipped.sum()}/{n_frames} ({100 * clipped.mean():.1f}%) "
+             f"[|sample| >= {clip_threshold}" + (" in any channel" if channel <= 0 else "") + "].")
+    webplot.show(column(webplot.heading(title), p, webplot.note(stats)), title=title)
