@@ -45,9 +45,16 @@ if __name__ == "__main__":
         "Usage: python3 -m mirlab.analysis.spectrogram <audio_file> [hop_length] [n_fft] [channel] (0 = mix of all channels)", PARAMS)
     S_db, times, freqs, sr, n = compute(filename, n_fft=n_fft, hop_length=hop_length, channel=channel)
     img, block = pool_columns(S_db)
-    t0 = webplot.offset_seconds(sr)
-    t_end = t0 + (times[-1] if len(times) > 1 else n / sr)
-    t_end = max(t_end, t0 + 1 / sr)
+    # frame i is centered at i * hop (librosa pads half a window): each image
+    # column spans one hop (block hops when pooled) around its frame; row k is
+    # centered on bin k * sr / n_fft
+    off = webplot.offset_seconds(sr)
+    hop_s = hop_length / sr
+    x0 = off - hop_s / 2
+    dw = img.shape[1] * block * hop_s
+    df = sr / n_fft
+    y0, dh = -df / 2, img.shape[0] * df
+    t0, t_end = off, off + n / sr
 
     title = webplot.title_for(NAME, filename, sr, n)
     title = webplot.with_channel(title, filename, channel)
@@ -55,7 +62,10 @@ if __name__ == "__main__":
     mapper = LinearColorMapper(palette=list(reversed(Greys256)), low=-80, high=0)
     p = webplot.new_figure(height=480, x_range=(t0, t_end), y_range=(0, sr / 2),
                            x_axis_label="Time (s)", y_axis_label="Frequency (Hz)")
-    p.image(image=[img.astype(np.float32)], x=t0, y=0, dw=t_end - t0, dh=sr / 2, color_mapper=mapper)
+    r = p.image(image=[img.astype(np.float32)], x=x0, y=y0, dw=dw, dh=dh, color_mapper=mapper)
+    webplot.readout(p, r, [("time", "$x{0.000} s"), ("frequency", "$y{0,0} Hz"), ("level", "@image{0.0} dB")],
+                    mode="mouse")
+    webplot.plain_numbers(p.yaxis)
     bar = ColorBar(color_mapper=mapper, width=10, title="dB", title_text_font_style="normal",
                    major_label_text_font=webplot.FONT, title_text_font=webplot.FONT)
     p.add_layout(bar, "right")

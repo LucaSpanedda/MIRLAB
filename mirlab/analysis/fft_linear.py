@@ -25,12 +25,13 @@ if __name__ == "__main__":
     filename, (frame_length, channel) = webplot.parse_args(
         "Usage: python3 -m mirlab.analysis.fft_linear <audio_file> [frame_length] [channel] (0 = mix of all channels)", PARAMS)
     freqs, spectrum, sr, n_total, fl = compute(filename, frame_length, channel=channel)
-    f, s = webplot.peak_decimate(freqs, spectrum)
 
     title = webplot.title_for(NAME, filename, sr, n_total)
     title = webplot.with_channel(title, filename, channel)
     p = webplot.new_figure(x_range=(0, sr / 2), y_range=(0, 1.05),
                            x_axis_label="Hz", y_axis_label="FFT Magnitude (linear)")
-    p.line(f, s, line_color="black", line_width=1)
+    r = webplot.spectrum_view(p, spectrum, freqs[1] - freqs[0])
+    webplot.readout(p, r, [("frequency", "@x{0,0.00} Hz"), ("magnitude", "@y{0.000000}")])
+    webplot.plain_numbers(p.xaxis)
     webplot.show(column(webplot.heading(title), p, webplot.note(_spectrum.frame_note(fl, n_total, sr))),
                  title=title)

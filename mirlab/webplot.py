@@ -213,8 +213,40 @@ def show(layout, title="MIRLAB"):
     from bokeh.models import SaveTool
     for tool in layout.select({"type": SaveTool}):
         tool.filename = file_slug(title)
+    _guard_zoom(layout)
     html = file_html(layout, INLINE, title)
     show_html(_into_head(html, PAGE_STYLE))
+
+
+def _guard_zoom(layout):
+    """Give every axis range a smallest interval (a millionth of its data
+    span): many wheel steps otherwise shrink a Bokeh range to zero, it turns
+    NaN and the plot disappears. Ranges that already have one are kept."""
+    from bokeh.models import GlyphRenderer, Plot, Range1d
+    for p in layout.select({"type": Plot}):
+        for rng, fields in ((p.x_range, ("x", "left", "right")), (p.y_range, ("y", "bottom", "top"))):
+            if getattr(rng, "min_interval", None) is not None:
+                continue
+            if isinstance(rng, Range1d) and rng.start is not None and rng.end is not None:
+                lo, hi = min(rng.start, rng.end), max(rng.start, rng.end)
+            else:
+                vals = []
+                for r in p.renderers:
+                    if not isinstance(r, GlyphRenderer):
+                        continue
+                    for f in fields:
+                        name = getattr(r.glyph, f, None)
+                        col = r.data_source.data.get(name) if isinstance(name, str) else None
+                        if col is not None and len(col):
+                            a = np.asarray(col, dtype=float)
+                            a = a[np.isfinite(a)]
+                            if a.size:
+                                vals += [a.min(), a.max()]
+                if not vals:
+                    continue
+                lo, hi = min(vals), max(vals)
+            if hi > lo:
+                rng.min_interval = (hi - lo) * 1e-6
 
 
 def _into_head(html, snippet):
@@ -260,3 +292,203 @@ def parse_args(usage, params):
         except ValueError:
             fail(f"Error: {name} should be a number ({type(default).__name__})")
     return sys.argv[1], values
+
+
+# ------------------------------------------------------------------------------
+# axes and readouts
+# ------------------------------------------------------------------------------
+def plain_numbers(*axes):
+    """No scientific notation (sample indices are large: 9011554, not 9.01e+6)."""
+    from bokeh.models import BasicTickFormatter
+    for group in axes:
+        for ax in (group if isinstance(group, (list, tuple)) else [group]):
+            ax.formatter = BasicTickFormatter(use_scientific=False)
+
+
+def readout(p, renderers, tooltips, mode="vline"):
+    """Values under the mouse pointer: a hover tool on the given renderers
+    (mode "vline": the point of the curve nearest to the pointer's x)."""
+    from bokeh.models import HoverTool
+    if not isinstance(renderers, (list, tuple)):
+        renderers = [renderers]
+    p.add_tools(HoverTool(renderers=list(renderers), tooltips=tooltips, mode=mode))
+
+
+def _b64(values):
+    import base64
+    return base64.b64encode(np.ascontiguousarray(values, dtype="<f4").tobytes()).decode("ascii")
+
+
+# ------------------------------------------------------------------------------
+# full-resolution views: the page redraws from all the data at every zoom
+# ------------------------------------------------------------------------------
+# Embedded data are capped (the page carries them): above this many values a
+# waveform launched by hand keeps only the initial envelope. In the app the
+# waveform never embeds: it asks the app's server (/api/peaks) at every zoom.
+EMBED_LIMIT = 4_000_000
+
+WAVE_JS = r"""
+// Redraw the waveform for the visible range: min/max per pixel column when
+// zoomed out, the real samples as a zero-order hold (plus markers) up close.
+const st = window.__mirlabWave || (window.__mirlabWave = {data: null, seq: 0, busy: false, again: false});
+if (cfg.b64 && !st.data) {
+  st.data = cfg.b64.map(b => { const s = atob(b); const u = new Uint8Array(s.length);
+    for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return new Float32Array(u.buffer); });
+}
+if (!cfg.b64 && !cfg.server) return;              // static envelope only
+if (!isFinite(xr.start) || !isFinite(xr.end) || xr.end <= xr.start) return;
+const W = Math.max(100, Math.round(fig.inner_width || 1000));
+const toIdx = x => (x - cfg.ax0) / cfg.axk;
+let a = Math.max(0, Math.floor(toIdx(xr.start)) - 1);
+let b = Math.min(cfg.n, Math.ceil(toIdx(xr.end)) + 2);
+if (b <= a) b = Math.min(cfg.n, a + 1);
+const ax = k => cfg.ax0 + k * cfg.axk;
+
+function draw(res) {
+  const spp = (b - a) / W;
+  res.forEach((r, c) => {
+    const x = [], y = [], idx = [], fidx = [], t = [], mx = [], my = [], mi = [], mf = [], mt = [];
+    if (r.mode === "samples") {
+      for (let j = 0; j < r.vals.length; j++) {
+        const k = r.start + j, v = r.vals[j];
+        // hold: the value stays until the next sample
+        x.push(ax(k), ax(k + 1)); y.push(v, v);
+        idx.push(k, k); fidx.push(cfg.off + k, cfg.off + k);
+        t.push((cfg.off + k) / cfg.sr, (cfg.off + k) / cfg.sr);
+        if (spp <= 0.25) { mx.push(ax(k)); my.push(v); mi.push(k); mf.push(cfg.off + k); mt.push((cfg.off + k) / cfg.sr); }
+      }
+    } else {
+      for (let j = 0; j < r.x.length; j++) {
+        const k = r.x[j];
+        x.push(ax(k), ax(k)); y.push(r.lo[j], r.hi[j]);
+        idx.push(k, k); fidx.push(cfg.off + k, cfg.off + k);
+        t.push((cfg.off + k) / cfg.sr, (cfg.off + k) / cfg.sr);
+      }
+    }
+    srcs[c].data = {x, y, idx, fidx, t};
+    msrcs[c].data = {x: mx, y: my, idx: mi, fidx: mf, t: mt};
+  });
+}
+
+function local() {
+  const spp = (b - a) / W;
+  return st.data.map(d => {
+    if (spp <= 4) return {mode: "samples", start: a, vals: d.subarray(a, b)};
+    const x = [], lo = [], hi = [];
+    for (let j = 0; j < W; j++) {
+      const i0 = a + Math.floor(j * (b - a) / W), i1 = Math.max(i0 + 1, a + Math.floor((j + 1) * (b - a) / W));
+      let mn = Infinity, mxv = -Infinity;
+      for (let i = i0; i < i1; i++) { const v = d[i]; if (v < mn) mn = v; if (v > mxv) mxv = v; }
+      x.push(i0); lo.push(mn); hi.push(mxv);
+    }
+    return {mode: "minmax", x, lo, hi};
+  });
+}
+
+if (st.data) { draw(local()); return; }
+
+// in the app: ask the server, latest request wins
+if (st.busy) { st.again = true; return; }
+st.busy = true;
+const seq = ++st.seq;
+fetch(`/api/peaks?start=${cfg.off + a}&end=${cfg.off + b}&width=${W}&gen=${cfg.gen}`)
+  .then(r => r.ok ? r.json() : r.text().then(m => { throw new Error(m); }))
+  .then(j => {
+    if (seq !== st.seq) return;
+    if (j.mode === "samples")
+      draw(j.channels.slice(0, srcs.length).map(v => ({mode: "samples", start: j.start - cfg.off, vals: v})));
+    else
+      draw(j.min.slice(0, srcs.length).map((lo, c) => ({mode: "minmax", x: j.x.map(v => v - cfg.off), lo, hi: j.max[c]})));
+  })
+  .catch(e => { msg.text = '<div style="font:12px Menlo,monospace;color:#555">Detail not available: ' +
+                 String(e.message || e) + '</div>'; })
+  .finally(() => { st.busy = false; if (st.again) { st.again = false; xr.change.emit(); } });
+"""
+
+SPECTRUM_JS = r"""
+// Redraw a spectrum for the visible frequency range: the maximum of each
+// pixel column when zoomed out (peaks survive), every bin up close.
+const key = "__mirlabSpec" + cfg.id;
+if (!window[key]) { const s = atob(cfg.b64); const u = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); window[key] = new Float32Array(u.buffer); }
+const d = window[key], n = d.length;
+if (!isFinite(xr.start) || !isFinite(xr.end) || xr.end <= xr.start) return;
+const W = Math.max(100, Math.round(fig.inner_width || 1000));
+let a = Math.max(0, Math.floor(xr.start / cfg.df) - 1), b = Math.min(n, Math.ceil(xr.end / cfg.df) + 2);
+if (b <= a) b = Math.min(n, a + 1);
+const x = [], y = [];
+if ((b - a) / W <= 1) {
+  for (let k = a; k < b; k++) { x.push(k * cfg.df); y.push(d[k]); }
+} else {
+  for (let j = 0; j < W; j++) {
+    const i0 = a + Math.floor(j * (b - a) / W), i1 = Math.max(i0 + 1, a + Math.floor((j + 1) * (b - a) / W));
+    let best = i0;
+    for (let i = i0 + 1; i < i1; i++) if (d[i] > d[best]) best = i;
+    x.push(best * cfg.df); y.push(d[best]);
+  }
+}
+src.data = {x, y};
+"""
+
+
+def wave_view(p_list, channels, sr, ax0, axk, msg):
+    """Full-resolution waveform on figures sharing one x range.
+
+    channels: list of 1-D arrays (the chunk); axis value of chunk sample k is
+    ax0 + k * axk. Returns [(line renderer, marker renderer)] per figure."""
+    from bokeh.events import DocumentReady
+    from bokeh.models import ColumnDataSource, CustomJS
+    off = offset_samples()
+    n = len(channels[0])
+    gen = os.environ.get("MIRLAB_GEN")
+    server = gen is not None
+    embed = (not server) and n * len(channels) <= EMBED_LIMIT
+    srcs, msrcs, out = [], [], []
+    for p, y in zip(p_list, channels):
+        idx, vals = minmax_envelope(y)       # initial view, replaced by the script
+        src = ColumnDataSource(dict(x=ax0 + idx * axk, y=vals, idx=idx, fidx=idx + off, t=(idx + off) / sr))
+        msrc = ColumnDataSource(dict(x=[], y=[], idx=[], fidx=[], t=[]))
+        line = p.line("x", "y", source=src, line_color="black", line_width=0.8)
+        dots = p.scatter("x", "y", source=msrc, size=4, color="black")
+        srcs.append(src)
+        msrcs.append(msrc)
+        out.append((line, dots))
+    # zoom stops at a few samples on screen, panning stays on the chunk (an
+    # unbounded wheel zoom collapsed the range to NaN)
+    xr = p_list[0].x_range
+    xr.min_interval = 8 * axk
+    xr.bounds = (ax0 - 0.02 * n * axk, ax0 + 1.02 * n * axk)
+    cfg = dict(n=n, sr=sr, off=off, ax0=ax0, axk=axk, gen=gen or "", server=server,
+               b64=[_b64(c) for c in channels] if embed else None)
+    cb = CustomJS(args=dict(xr=p_list[0].x_range, fig=p_list[0], srcs=srcs, msrcs=msrcs, cfg=cfg, msg=msg),
+                  code=WAVE_JS)
+    p_list[0].x_range.js_on_change("start", cb)
+    p_list[0].x_range.js_on_change("end", cb)
+    p_list[0].js_on_event(DocumentReady, cb)
+    if not server and not embed:
+        msg.text = ('<div style="font:12px Menlo,monospace;color:#555">Too many samples to embed in this page: '
+                    'zoom shows the envelope only. In the MIRLAB app the zoom reaches every sample.</div>')
+    return out
+
+
+def spectrum_view(p, values, df, line_width=1):
+    """Full-resolution spectrum line: values[k] at frequency k * df."""
+    from bokeh.events import DocumentReady
+    from bokeh.models import ColumnDataSource, CustomJS
+    values = np.asarray(values, dtype=np.float32)
+    f, s = peak_decimate(np.arange(len(values)) * df, values)   # initial view
+    src = ColumnDataSource(dict(x=f, y=s))
+    r = p.line("x", "y", source=src, line_color="black", line_width=line_width)
+    p.x_range.min_interval = 8 * df
+    p.x_range.bounds = (-0.02 * len(values) * df, 1.02 * len(values) * df)
+    cfg = dict(df=float(df), b64=_b64(values), id=secrets_token())
+    cb = CustomJS(args=dict(xr=p.x_range, fig=p, src=src, cfg=cfg), code=SPECTRUM_JS)
+    p.x_range.js_on_change("start", cb)
+    p.x_range.js_on_change("end", cb)
+    p.js_on_event(DocumentReady, cb)
+    return r
+
+
+def secrets_token():
+    import secrets
+    return secrets.token_hex(4)

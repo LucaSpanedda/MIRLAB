@@ -30,7 +30,9 @@ def compute(filename, hop_ms=None, silence_db=-60.0, clip_threshold=0.99, channe
         hop_ms = max(5.0, min(200.0, (duration * 1000) / TARGET_WINDOWS))
     hop_length = max(1, int(sr * hop_ms / 1000))
 
-    n_frames = max(1, y.shape[1] // hop_length)
+    # the last window may be shorter: it is analysed too (a clip in the last
+    # milliseconds must not be missed)
+    n_frames = max(1, -(-y.shape[1] // hop_length))
     silent = np.zeros(n_frames, dtype=bool)
     clipped = np.zeros(n_frames, dtype=bool)
 
@@ -42,7 +44,7 @@ def compute(filename, hop_ms=None, silence_db=-60.0, clip_threshold=0.99, channe
         silent[i] = db < silence_db
         clipped[i] = np.any(np.abs(seg) >= clip_threshold)
 
-    edges = np.arange(n_frames + 1) * hop_length / sr
+    edges = np.minimum(np.arange(n_frames + 1) * hop_length, y.shape[1]) / sr
     return edges, silent, clipped, hop_ms, duration, sr, y.shape[1]
 
 
@@ -68,11 +70,17 @@ if __name__ == "__main__":
         title += " — " + (label if channel > 0 else label.replace("mix of", "every channel of"))
     p = webplot.new_figure(height=200, y_range=(0, 2), x_axis_label="Time (s)",
                            tools="pan,xwheel_zoom,box_zoom,reset,save")
-    for row, flags in ((0, silent), (1, clipped)):
+    from bokeh.models import ColumnDataSource
+    cells = []
+    for row, flags, what in ((0, silent, "silent"), (1, clipped, "clipped")):
         colors = np.where(flags, "black", "white")
+        src = ColumnDataSource(dict(left=edges[:-1], right=edges[1:], bottom=np.full(n_frames, row),
+                                    top=np.full(n_frames, row + 1), color=list(colors),
+                                    state=[what if f else "not " + what for f in flags]))
         # bordered cells, visible even when there are only a handful of windows
-        p.quad(left=edges[:-1], right=edges[1:], bottom=row, top=row + 1,
-               fill_color=list(colors), line_color="#d9d9d9", line_width=0.4)
+        cells.append(p.quad(left="left", right="right", bottom="bottom", top="top", source=src,
+                            fill_color="color", line_color="#d9d9d9", line_width=0.4))
+    webplot.readout(p, cells, [("window", "@left{0.000}–@right{0.000} s"), ("", "@state")], mode="mouse")
     p.yaxis.ticker = FixedTicker(ticks=[0.5, 1.5])
     p.yaxis.major_label_overrides = {0.5: "Silent", 1.5: "Clipped"}
     stats = (f"Window size: {hop_ms:.1f} ms -> {n_frames} windows over {duration:.2f} s.  "

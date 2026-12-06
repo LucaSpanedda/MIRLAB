@@ -2,7 +2,8 @@
 
 The math is the one of MIRLAB 1 (Hann window, 4x zero-padding, peak
 normalisation). New in v2: frame_length = 0 means "the whole file", which
-in the app is the whole selected chunk.
+in the app is the whole selected chunk; bin k is at exactly k * sr / n_fft
+(MIRLAB 1 spread the bins over 0..sr/2, about one bin too wide).
 """
 import numpy as np
 import librosa
@@ -44,7 +45,7 @@ def magnitude(frame, sr, frame_length):
     windowed = frame * np.hanning(len(frame))
     n_fft = frame_length * 4
     spectrum = np.abs(np.fft.fft(windowed, n=n_fft))[:n_fft // 2]
-    freqs = np.linspace(0, sr / 2, n_fft // 2)
+    freqs = np.arange(n_fft // 2) * sr / n_fft
     return freqs, spectrum, windowed, n_fft
 
 
@@ -59,7 +60,7 @@ def welch(x, sr, seg=WELCH_SEG):
     for s0 in starts:
         acc += np.abs(np.fft.rfft(x[s0:s0 + seg] * win, n=n_fft))
     spectrum = (acc / len(starts))[:n_fft // 2]
-    freqs = np.linspace(0, sr / 2, n_fft // 2)
+    freqs = np.arange(n_fft // 2) * sr / n_fft
     mid = max(0, len(x) // 2 - seg // 2)
     return freqs, spectrum, x[mid:mid + seg] * win, n_fft
 

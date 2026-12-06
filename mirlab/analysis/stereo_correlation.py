@@ -31,7 +31,7 @@ def compute(filename, hop_ms=100, frame_ms=200):
         else:
             corr[i] = np.corrcoef(l_seg, r_seg)[0, 1]
 
-    times = np.arange(n_frames) * hop_length / sr
+    times = (np.arange(n_frames) * hop_length + min(frame_length, len(L)) / 2) / sr   # frame centers
     return times, corr, sr, len(L)
 
 
@@ -51,7 +51,8 @@ if __name__ == "__main__":
     p = webplot.new_figure(height=320, y_range=(-1.05, 1.05),
                            x_axis_label="Time (s)", y_axis_label="L/R Correlation")
     p.add_layout(Span(location=0, dimension="width", line_color="black", line_alpha=0.3, line_width=0.5))
-    p.line(times, corr, line_color="black", line_width=1)
+    r = p.line(times, corr, line_color="black", line_width=1)
+    webplot.readout(p, r, [("time", "@x{0.000} s"), ("correlation", "@y{0.000}")])
     webplot.show(column(webplot.heading(title), p,
                         webplot.note(f"Channels 1 and 2. Frames of {frame_ms} ms every {hop_ms} ms; "
                                      f"+1 = mono-compatible, 0 = uncorrelated, -1 = out of phase.")),

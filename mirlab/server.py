@@ -9,8 +9,11 @@ API
   GET  /api/analyses              list of analyses (registry.discover)
   GET  /api/current               the file already loaded (or null)
   POST /api/load?name=...         body = file bytes; returns info rows and shape
-  GET  /api/peaks?start&end&width waveform for a range: min/max per pixel, or
-                                  raw samples when zoomed in close
+  GET  /api/peaks?start&end&width[&gen]
+                                  waveform for a range: min/max per pixel, or
+                                  raw samples when zoomed in close; with gen,
+                                  only if that file is still the loaded one
+                                  (analysis pages ask for their own file)
   GET  /api/audio                 the original file (for playback)
   POST /api/run?analysis&start&end&args
                                   writes the chunk, runs the analysis as a
@@ -63,6 +66,7 @@ class Session:
         self.levels = []          # [(block, min (ch, m), max (ch, m))]
         self.owned = False        # True when self.path is our temporary copy
         self.current = None       # the last load result (for a page reload)
+        self.gen = 0              # increases with every file loaded
 
     def load(self, name, payload):
         """Load from bytes (drag and drop): kept as a temporary copy."""
@@ -92,6 +96,7 @@ class Session:
             old, old_owned = self.path, self.owned
             self.path, self.name, self.data, self.sr, self.info = path, name, data, sr, info
             self.levels, self.owned = levels, owned
+            self.gen += 1
         if old is not None and old_owned and old != path:
             shutil.rmtree(old.parent, ignore_errors=True)
         self.current = {"name": name, "sr": sr, "frames": int(data.shape[0]),
@@ -215,6 +220,7 @@ class App:
                        MIRLAB_OUT=str(out),
                        MIRLAB_FILENAME=self.session.name,
                        MIRLAB_SR=str(self.session.sr),
+                       MIRLAB_GEN=str(self.session.gen),
                        PYTHONPATH=str(registry.ROOT_DIR) + os.pathsep + os.environ.get("PYTHONPATH", ""))
             if is_chunk:
                 env["MIRLAB_OFFSET_SAMPLES"] = str(start)
@@ -281,6 +287,9 @@ def make_handler(app):
                 self._json(app.session.current)
             elif url.path == "/api/peaks":
                 try:
+                    if "gen" in q and int(q["gen"][0]) != app.session.gen:
+                        return self._send(409, "text/plain; charset=utf-8",
+                                          "another file is now loaded in MIRLAB: run the analysis again.")
                     self._json(app.session.peaks(int(q["start"][0]), int(q["end"][0]), int(q["width"][0])))
                 except (KeyError, ValueError) as e:
                     self._send(400, "text/plain; charset=utf-8", str(e))

@@ -23,17 +23,18 @@ if __name__ == "__main__":
     filename, (frame_length, lpc_order, channel) = webplot.parse_args(
         "Usage: python3 -m mirlab.analysis.fft_lpc <audio_file> [frame_length] [lpc_order] [channel] (0 = mix of all channels)", PARAMS)
     freqs, spectrum_db, w, envelope_db, sr, n_total, fl = compute(filename, frame_length, lpc_order, channel=channel)
-    f, s = webplot.peak_decimate(freqs, spectrum_db)
-    fw, e = webplot.peak_decimate(w, envelope_db)
 
     title = webplot.title_for(NAME, filename, sr, n_total)
     title = webplot.with_channel(title, filename, channel)
     p1 = webplot.new_figure(height=320, x_range=(0, sr / 2), y_range=(-100, 0), y_axis_label="FFT dB")
-    p1.line(f, s, line_color="black", line_width=1)
+    r1 = webplot.spectrum_view(p1, spectrum_db, freqs[1] - freqs[0])
+    webplot.readout(p1, r1, [("frequency", "@x{0,0.00} Hz"), ("level", "@y{0.00} dB")])
     # LPC panel shares the frequency axis with the FFT panel
     p2 = webplot.new_figure(height=320, x_range=p1.x_range, y_range=(-100, 0),
                             x_axis_label="Hz", y_axis_label=f"LPC dB (order {lpc_order})")
-    p2.line(fw, e, line_color="black", line_width=1)
+    r2 = webplot.spectrum_view(p2, envelope_db, w[1] - w[0])
+    webplot.readout(p2, r2, [("frequency", "@x{0,0.00} Hz"), ("level", "@y{0.00} dB")])
+    webplot.plain_numbers(p1.xaxis, p2.xaxis)
     grid = gridplot([[p1], [p2]], merge_tools=True, toolbar_location="above")
     webplot.show(column(webplot.heading(title), grid, webplot.note(_spectrum.frame_note(fl, n_total, sr, lpc=True))),
                  title=title)

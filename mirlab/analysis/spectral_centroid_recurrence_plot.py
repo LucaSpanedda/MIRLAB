@@ -32,7 +32,7 @@ def compute(filename, hop_ms=100, channel=0):
     hop_length = max(1, int(sr * hop_ms / 1000))
     n_fft = max(2048, hop_length)
 
-    centroids = librosa.feature.spectral_centroid(y=y, sr=sr, hop_length=hop_length, n_fft=n_fft)[0]
+    centroids = librosa.feature.spectral_centroid(y=y, sr=sr, hop_length=hop_length, n_fft=n_fft, pad_mode="reflect")[0]
     R, threshold = recurrence_matrix(centroids)
     return R, threshold, sr, len(y), hop_length
 
@@ -63,10 +63,17 @@ if __name__ == "__main__":
     title = webplot.with_channel(title, filename, channel)
     mapper = LinearColorMapper(palette=list(reversed(Greys256)), low=0, high=1)
     size = 640
-    p = webplot.new_figure(width=size, height=size, x_range=(0, N), y_range=(0, N),
-                           x_axis_label="Frame Index", y_axis_label="Frame Index",
-                           tools="pan,wheel_zoom,box_zoom,reset,save", active_scroll="wheel_zoom")
-    p.image(image=[img], x=0, y=0, dw=N, dh=N, color_mapper=mapper)
+    # frame i is centered at i * hop (librosa pads half a window), so cell i
+    # spans one hop around that time, in seconds of the file
+    hop_s = hop_length / sr
+    t_lo = webplot.offset_seconds(sr) - hop_s / 2
+    span = img.shape[0] * block * hop_s
+    p = webplot.new_figure(width=size, height=size, x_range=(t_lo, t_lo + span), y_range=(t_lo, t_lo + span),
+                           x_axis_label="Time (s)", y_axis_label="Time (s)",
+                           tools="pan,wheel_zoom,box_zoom,reset,save,crosshair", active_scroll="wheel_zoom")
+    r = p.image(image=[img], x=t_lo, y=t_lo, dw=span, dh=span, color_mapper=mapper)
+    webplot.readout(p, r, [("time x", "$x{0.000} s"), ("time y", "$y{0.000} s"),
+                           ("recurrent", "@image{0.00}")], mode="mouse")
     msg = (f"{N} frames, hop {hop_ms} ms ({hop_length} samples). Black = |centroid_i - centroid_j| "
            f"<= {threshold:.1f} Hz (median distance).")
     if block > 1:

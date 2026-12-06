@@ -16,7 +16,8 @@ def compute(filepath, frame_duration=0.05, channel=0):
     hop_length = frame_length  # no overlap
 
     zcr = librosa.feature.zero_crossing_rate(y, frame_length=frame_length, hop_length=hop_length, center=False)[0]
-    times = librosa.frames_to_time(np.arange(len(zcr)), sr=sr, hop_length=hop_length)
+    # each value at the center of its frame (frames start at 0, no padding)
+    times = (np.arange(len(zcr)) * hop_length + frame_length / 2) / sr
 
     # a sinusoid at f Hz crosses zero 2f times per second, so
     # (crossings per frame / frame_length) * sr / 2 estimates the dominant
@@ -42,7 +43,9 @@ if __name__ == "__main__":
     title = webplot.title_for(NAME, filename, sr, n)
     title = webplot.with_channel(title, filename, channel)
     p = webplot.new_figure(height=320, x_axis_label="Time (s)", y_axis_label="Estimated Frequency (Hz)")
-    p.line(times, zcr_hz, line_color="black", line_width=1)
+    r = p.line(times, zcr_hz, line_color="black", line_width=1)
+    webplot.readout(p, r, [("time", "@x{0.000} s"), ("estimate", "@y{0,0.0} Hz")])
+    webplot.plain_numbers(p.yaxis)
     webplot.show(column(webplot.heading(title), p,
                         webplot.note(f"Frames of {frame_duration} s, no overlap. Frequency = crossings per second / 2: "
                                      f"meaningful on near-monophonic, pitched signals.")),

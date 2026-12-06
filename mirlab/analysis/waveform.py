@@ -18,7 +18,7 @@ def compute(filename):
 
 if __name__ == "__main__":
     from bokeh.layouts import column, gridplot
-    from bokeh.models import Span
+    from bokeh.models import Div, Span
     from mirlab import webplot
 
     filename, (x_in_samples,) = webplot.parse_args(
@@ -28,17 +28,25 @@ if __name__ == "__main__":
     off = webplot.offset_samples()
 
     title = webplot.title_for(NAME, filename, sr, num_samples)
+    # x axis: samples counted from 0 in the chunk, or seconds in the file
+    ax0, axk = (0.0, 1.0) if x_in_samples else (off / sr, 1.0 / sr)
     plots = []
     for i in range(num_channels):
-        # min/max envelope keeps every peak while staying light on long files
-        idx, vals = webplot.minmax_envelope(y[i])
-        x = idx + off if x_in_samples else (idx + off) / sr
-        kw = {"x_range": plots[0].x_range} if plots else {}
+        kw = {"x_range": plots[0].x_range} if plots else {"x_range": (ax0, ax0 + num_samples * axk)}
         p = webplot.new_figure(height=max(160, 420 // num_channels), y_range=(-1.05, 1.05),
                                y_axis_label=f"ch {i + 1}" if num_channels > 1 else "Amplitude", **kw)
         p.add_layout(Span(location=0, dimension="width", line_color="black", line_alpha=0.25, line_width=0.5))
-        p.line(x, vals, line_color="black", line_width=0.6)
+        webplot.plain_numbers(p.xaxis, p.yaxis)
         plots.append(p)
-    plots[-1].xaxis.axis_label = "Samples" if x_in_samples else "Time (s)"
+    msg = Div(text="", width=webplot.PLOT_WIDTH)
+    views = webplot.wave_view(plots, list(y), sr, ax0, axk, msg)
+    tips = [("sample (chunk)", "@idx{0,0}"), ("sample (file)", "@fidx{0,0}"),
+            ("time (file)", "@t{0.000000} s"), ("value", "@y{0.000000}")]
+    for p, (line, dots) in zip(plots, views):
+        webplot.readout(p, [line], tips)
+    plots[-1].xaxis.axis_label = "Sample (from 0 in the chunk)" if x_in_samples else "Time in the file (s)"
     grid = gridplot([[p] for p in plots], merge_tools=True, toolbar_location="above")
-    webplot.show(column(webplot.heading(title), grid), title=title)
+    note = (f"Chunk = samples {off:,}–{off + num_samples - 1:,} of the file ({num_samples:,} samples). "
+            f"Zoomed out: min/max per pixel; zoomed in: every sample as a zero-order hold "
+            f"(the value holds until the next sample), dots on the real samples.")
+    webplot.show(column(webplot.heading(title), grid, webplot.note(note), msg), title=title)

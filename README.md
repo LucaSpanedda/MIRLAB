@@ -99,14 +99,14 @@ the browser.
 | Category | Analysis | Parameters |
 |---|---|---|
 | File Info | Audio Info: format, encoding, bit depth, sample rate, duration, peak / RMS / crest factor / DC offset / clipped samples per channel | |
-| Levels & Dynamics | RMS (dB) over time | `hop_ms` |
+| Levels & Dynamics | RMS (dBFS) over time | `hop_ms` |
 | | Silence & Clipping Timeline: silent = every channel silent, clipped = any channel clipped | `hop_ms` (0 = auto), `silence_db`, `clip_threshold`, `channel` |
 | Spectral | FFT (linear), FFT (dB), FFT + LPC envelope (dB) | `frame_length` (0 = the whole selection), `lpc_order` |
 | | Spectrogram | `hop_length`, `n_fft` |
 | | Spectral Centroid & Spread | `hop_ms` |
 | | Spectral Centroid Recurrence Plot | `hop_ms` |
-| Time Domain | Waveform (scope) | `x_in_samples` (0 = seconds, 1 = samples) |
-| | Sample Zoom: zero-order hold with sample markers | `first_sample`, `last_sample` (from the selection start; 0 = to the end) |
+| Time Domain | Waveform (scope): min/max per pixel zoomed out, every sample (zero-order hold, dots on the samples) zoomed in | `x_in_samples` (0 = seconds in the file, 1 = samples from 0 in the chunk) |
+| | Sample Zoom: the same view, opened on a range of samples | `first_sample`, `last_sample` (from 0 at the selection start; 0 = 20000 samples) |
 | | Zero-Crossing Rate (Hz) | `frame_duration` |
 | Dynamical Systems | Phase Portrait: Takens delay embedding of one channel, or channels as axes (x, y, z of a Faust system); τ chosen automatically (first minimum of the mutual information), dimension checked with false nearest neighbours; τ adjustable live, 2D / 3D | `tau` (0 = automatic) |
 | | Spectral Space: loudness / brightness / noisiness in 3D (after the *Machine Milieu* booklet, replaces the MIRLAB 1 Spectral Phase Space); every frame (texture) and the averaged path (form) in the same space; speed, recurrence, share of the space visited; fixed scale, comparable across files | `frame_ms`, `hop_ms`, `smooth_s` (-1 = auto, 0 = frames only), `gate_db` |
@@ -114,7 +114,14 @@ the browser.
 | Stereo | Stereo Correlation (L/R) | `hop_ms`, `frame_ms` |
 
 The time axes of every plot show the position in the original file, also
-when the analysis ran on a chunk.
+when the analysis ran on a chunk; sample axes count from 0 in the chunk.
+Moving the mouse over a plot shows the values under the pointer (sample
+index in the chunk and in the file, time, value, Hz, dB...).
+
+Waveform, Sample Zoom and the FFTs redraw from the full data at every zoom:
+the zoom reaches single samples and single FFT bins. In the app the waveform
+asks the samples of the visible range to MIRLAB itself, so there is no size
+limit; an analysis launched by hand embeds at most 4 million samples.
 
 The analyses of one signal (FFTs, spectrogram, RMS, centroid, recurrence,
 ZCR) have a `channel` parameter: 0 = the mix of all channels (as in MIRLAB 1),
