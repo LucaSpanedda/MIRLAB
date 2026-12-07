@@ -27,6 +27,17 @@ pip install -e .      # from the project root; -e keeps it linked to this folder
 mirlab                # same as python3 -m mirlab (same options)
 ```
 
+To get exactly the library versions MIRLAB was last tested with
+(Python 3.12), install from the lock file in a fresh virtual environment:
+
+```bash
+python3.12 -m venv .venv
+.venv/bin/pip install -r requirements-lock.txt
+.venv/bin/pip install -e .
+```
+
+`macos/make_app.sh` builds an app that uses this `.venv` when present.
+
 `pywebview` gives the app its own window. Without it MIRLAB opens in the
 default browser instead. On Linux pywebview needs a GUI backend: either
 `pip install pywebview[qt]` or the GTK packages of your distribution

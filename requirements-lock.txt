@@ -1,0 +1,46 @@
+# Exact versions MIRLAB was last tested with (Python 3.12.14, macOS, 2026-12-07).
+# Install with: pip install -r requirements-lock.txt && pip install -e .
+bokeh==3.10.2
+bottle==0.13.5
+certifi==2026.11.20
+cffi==2.1.1
+charset-normalizer==3.5.3
+cloudpickle==3.1.3
+decorator==5.3.2
+idna==3.21
+Jinja2==3.1.6
+joblib==1.6.0
+lazy-loader==0.6
+librosa==1.0.1
+llvmlite==0.50.0
+MarkupSafe==3.0.4
+msgpack==1.2.4
+narwhals==2.30.0
+numba==0.68.1
+numpy==2.5.5
+packaging==26.4
+pillow==13.0.0
+platformdirs==4.14.9
+pooch==1.9.0
+proxy_tools==0.1.0
+pycparser==3.12
+pyobjc-core==13.1 ; sys_platform == "darwin"
+pyobjc-framework-Cocoa==13.1 ; sys_platform == "darwin"
+pyobjc-framework-Quartz==13.1 ; sys_platform == "darwin"
+pyobjc-framework-Security==13.1 ; sys_platform == "darwin"
+pyobjc-framework-UniformTypeIdentifiers==13.1 ; sys_platform == "darwin"
+pyobjc-framework-WebKit==13.1 ; sys_platform == "darwin"
+python-dateutil==4.0.0
+pywebview==6.2.1
+PyYAML==6.0.4
+requests==2.34.2
+scikit-learn==1.9.1
+scipy==1.18.1
+soundfile==0.14.0
+soxr==1.2.0
+threadpoolctl==3.8.0
+tornado==6.6.2
+typing_extensions==4.16.0
+tzdata==2026.6
+urllib3==2.8.0
+xyzservices==2026.9.1
